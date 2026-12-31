@@ -1,0 +1,23 @@
+# Highlander moves, saved by OfflineTool. One change per line: ability|move <id> <field> <value>  (names after ;)
+anim 2b6df5fdf 6098f64f ; Highlander: Attack_RH_Strike with the animation of Lawbringer Attack_Sprint_Strike_Close
+anim 2b6df5f8d 4aeb9b0c ; Highlander: Attack_RH_Miss with the animation of Lawbringer Attack_Sprint_Miss
+anim 2b6df606d 731a8889 ; Highlander: Attack_RH_Hit with the animation of Lawbringer Sprint_Att_PushBack_Hit
+anim 2b6df60b8 4aeb9bcd ; Highlander: Attack_RH_BadBlocked with the animation of Lawbringer Attack_Sprint_BadBlocked
+anim 2b6df609d 4aeb9bb2 ; Highlander: Attack_RH_GoodBlocked with the animation of Lawbringer Attack_Sprint_GoodBlocked
+move 2b6df5fdf speed 250 ; Highlander: Attack_RH_Strike (Attack_RH_Strike)
+move 2b6df5f8d speed 166.7 ; Highlander: Attack_RH_Miss (Attack_RH_Strike)
+move 2b6df606d speed 56.2 ; Highlander: Attack_RH_Hit (Attack_RH_Recoveries)
+move 2b6df60b8 speed 128.6 ; Highlander: Attack_RH_BadBlocked (Attack_RH_Recoveries)
+move 2b6df609d speed 125 ; Highlander: Attack_RH_GoodBlocked (Attack_RH_Recoveries)
+ability 2c7e156ed damage 3 ; Highlander: Highlander_Ability_Attack_RH_Strike_Rework
+ability 2c7e156ed interruptible 1 ; Highlander: Highlander_Ability_Attack_RH_Strike_Rework
+move 2b6df5fdf stamina_cost 15 ; Highlander: Attack_RH_Strike (Attack_RH_Strike)
+move 2b6df5fdf range 2.25 ; Highlander: Attack_RH_Strike (Attack_RH_Strike)
+move 2b6df5fdf hyper_armor 0 ; Highlander: Attack_RH_Strike (Attack_RH_Strike)
+ability 2c7e156ed knockback 1 ; Highlander: Highlander_Ability_Attack_RH_Strike_Rework
+move 2b6df60b8 link2_start 12 ; Highlander: Attack_RH_BadBlocked (Attack_RH_Recoveries), link to Link To StanceChange_Normal
+move 2b6df60b8 link2_end 21 ; Highlander: Attack_RH_BadBlocked (Attack_RH_Recoveries), link to Link To StanceChange_Normal
+move 2b6df609d link0_start 15 ; Highlander: Attack_RH_GoodBlocked (Attack_RH_Recoveries), link to Link To StanceChange_Normal
+move 2b6df609d link0_end 24 ; Highlander: Attack_RH_GoodBlocked (Attack_RH_Recoveries), link to Link To StanceChange_Normal
+move 2b6df5fdf link2_start 9999 ; Highlander: Attack_RH_Strike (Attack_RH_Strike), link to Attack_RH_Feint
+move 2b6df5fdf link2_end 9999 ; Highlander: Attack_RH_Strike (Attack_RH_Strike), link to Attack_RH_Feint

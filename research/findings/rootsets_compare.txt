@@ -1,0 +1,445 @@
+=== Knight_Assassin: primary Hero_Knight_Assassin_Peacekeeper_RootSet_Primary 4ae37d0b (gameobjectpc_00:993c07c49e4b8b4a): 202 graphs, 670 moves
+  Hero_Knight_Assassin_Peacekeeper_MaleEzio_RootSet_Primary 2e1dcd230 (gameobjectpc_01:a8f4d08e624a57c1): 200 graphs, 665 moves; not in the primary: 0 graphs, 0 moves
+  Hero_Knight_Assassin_Peacekeeper_RootSet_Primary        b5f1b34a (gameobjectpc_00:f7e474a9c6e717ce): 150 graphs, 481 moves; not in the primary: 150 graphs, 481 moves
+      graph ActivateSuperState
+      graph ActiveParry
+      graph Arbalet
+      graph AssassinAura
+      graph Attack_Air
+      graph Attack_AoE_Special
+      graph Attack_AoE_Special
+      graph Attack_Dagger_Cancel_Left_Recoveries
+      graph Attack_Dagger_Cancel_Left_Strike
+      graph Attack_Dagger_Cancel_Right_Recoveries
+      graph Attack_Dagger_Cancel_Right_Strike
+      graph Attack_Dagger_Cancel_Top_Recoveries
+      graph Attack_Dagger_Cancel_Top_Strike
+      graph Attack_Dagger_Combo_Recoveries
+      graph Attack_Dagger_Combo_Strike
+      graph Attack_KillerMove_Forward
+      graph Attack_KillerMove_Left
+      graph Attack_KillerMove_Right
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Strike
+      graph Attack_OOL_Minion_1_Heavy_Strike
+      graph Attack_OOL_Minion_1_Light_Strike
+      graph Attack_OOL_Minion_2_Light_Strike
+      moves e.g. ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, Arbalet, AssassinAura, Attack_AoE_Special_Miss, Attack_AoE_Special_Strike_Part1, Attack_AoE_Special_Strike_Part2, Attack_Dagger_Cancel_Left_BadBlocked, Attack_Dagger_Cancel_Left_GoodBlocked, Attack_Dagger_Cancel_Left_Hit, Attack_Dagger_Cancel_Left_Miss, Attack_Dagger_Cancel_Left_Strike, Attack_Dagger_Cancel_Right_BadBlocked, Attack_Dagger_Cancel_Right_GoodBlocked, Attack_Dagger_Cancel_Right_Hit, Attack_Dagger_Cancel_Right_Miss, Attack_Dagger_Cancel_Right_Strike, Attack_Dagger_Cancel_Top_BadBlocked, Attack_Dagger_Cancel_Top_GoodBlocked, Attack_Dagger_Cancel_Top_Hit, Attack_Dagger_Cancel_Top_Miss, Attack_Dagger_Cancel_Top_Strike, Attack_Dagger_Combo_BadBlocked
+=== Knight_Champion: primary Hero_Knight_Champion_Broadsword_RootSet_Primary 430e193f (gameobjectpc_00:a695bce64d3a9134): 216 graphs, 697 moves
+  Hero_Knight_Champion_Broadsword_RootSet_Alternate       b5f4500c (gameobjectpc_00:c24cf22450c35829): 148 graphs, 465 moves; not in the primary: 148 graphs, 465 moves
+      graph AOE_Special
+      graph AOE_Special_Strike
+      graph ActivateSuperState
+      graph ActiveParry
+      graph Attack_Air
+      graph Attack_Chains_Combo_Lv2_LL_Recoveries
+      graph Attack_Chains_Combo_Lv2_LL_Strike
+      graph Attack_Chains_Combo_Lv2_RL_Recoveries
+      graph Attack_Chains_Combo_Lv2_RL_Strike
+      graph Attack_Chains_Default_Lv2_LL_Recoveries
+      graph Attack_Chains_Default_Lv2_LL_Strike
+      graph Attack_Chains_Default_Lv2_RL_Recoveries
+      graph Attack_Chains_Default_Lv2_RL_Strike
+      graph Attack_Chains_Default_Lv2_TL_Recoveries
+      graph Attack_Chains_Default_Lv2_TL_Strike
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Recoveries_OOL_1
+      graph Attack_LH_Recoveries_OOL_2
+      graph Attack_LH_Recoveries_OOL_Minion_1
+      graph Attack_LH_Recoveries_OOL_Minion_2
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Recoveries_OOL_1
+      graph Attack_LL_Recoveries_OOL_2
+      graph Attack_LL_Strike
+      moves e.g. ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, Attack_Chains_Combo_Lv2_LL_BadBlocked, Attack_Chains_Combo_Lv2_LL_GoodBlocked, Attack_Chains_Combo_Lv2_LL_Hit, Attack_Chains_Combo_Lv2_LL_Miss, Attack_Chains_Combo_Lv2_LL_Strike, Attack_Chains_Combo_Lv2_RL_BadBlocked, Attack_Chains_Combo_Lv2_RL_GoodBlocked, Attack_Chains_Combo_Lv2_RL_Hit, Attack_Chains_Combo_Lv2_RL_Miss, Attack_Chains_Combo_Lv2_RL_Strike, Attack_Chains_Default_Lv2_LL_BadBlocked, Attack_Chains_Default_Lv2_LL_GoodBlocked, Attack_Chains_Default_Lv2_LL_Hit, Attack_Chains_Default_Lv2_LL_Miss, Attack_Chains_Default_Lv2_LL_Strike, Attack_Chains_Default_Lv2_RL_BadBlocked, Attack_Chains_Default_Lv2_RL_GoodBlocked, Attack_Chains_Default_Lv2_RL_Hit, Attack_Chains_Default_Lv2_RL_Strike, Attack_Chains_Default_Lv2_TL_BadBlocked, Attack_Chains_Default_Lv2_TL_GoodBlocked
+  Hero_Knight_Champion_HorseRider_RootSet                 5e874816 (gameobjectpc_00:bc3ac6f05c17d035): 40 graphs, 204 moves; not in the primary: 39 graphs, 194 moves
+      graph ActiveParry
+      graph Attack_Charged_Unblockable_Recoveries
+      graph Attack_Charged_Unblockable_Strike
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Strike
+      graph Attack_RH_Recoveries
+      graph Attack_RH_Strike
+      graph Attack_RL_Recoveries
+      graph Attack_RL_Strike
+      graph Attacks_RecoveryGlobal
+      graph BumpRecovery
+      graph CampaignFeats
+      graph Cinematic
+      graph Contact_Hit_Combat_Minion
+      graph Contact_Hit_Relax_Minion
+      graph Contact_Hit_ToUnbalance
+      graph Death
+      graph Guardbreak
+      graph Idles_Death
+      graph Idles_Default
+      graph Idles_Falling
+      graph Reactions_Block_Default
+      graph Reactions_Death_AirAttack
+      moves e.g. ActiveParry, Air Attack, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, Attack_Charged_Unblockable_BadBlocked, Attack_Charged_Unblockable_GoodBlocked, Attack_Charged_Unblockable_Hit, Attack_EnvironmentBlocked, Attack_LH_BadBlocked, Attack_LH_Feint, Attack_LH_GoodBlocked, Attack_LH_Hit, Attack_LH_Miss, Attack_LH_Strike, Attack_LL_BadBlocked, Attack_LL_GoodBlocked, Attack_LL_Hit, Attack_LL_Miss, Attack_LL_Strike, Attack_Left_Unblockable_Feint, Attack_Left_Unblockable_Miss, Attack_Left_Unblockable_Strike, Attack_RH_BadBlocked, Attack_RH_Feint, Attack_RH_GoodBlocked, Attack_RH_Hit, Attack_RH_Miss, Attack_RH_Strike, Attack_RL_BadBlocked
+  Hero_Knight_Champion_HorseRider_RootSet                 b5f6a4a3 (gameobjectpc_00:d9009ad334b2bcbb): 179 graphs, 644 moves; not in the primary: 179 graphs, 644 moves
+      graph AOE_Special
+      graph AOE_Special_Strike
+      graph ActivateSuperState
+      graph ActiveParry
+      graph ActiveParry
+      graph Attack_Air
+      graph Attack_Chains_Combo_Lv2_LL_Recoveries
+      graph Attack_Chains_Combo_Lv2_LL_Strike
+      graph Attack_Chains_Combo_Lv2_RL_Recoveries
+      graph Attack_Chains_Combo_Lv2_RL_Strike
+      graph Attack_Chains_Default_Lv2_LL_Recoveries
+      graph Attack_Chains_Default_Lv2_LL_Strike
+      graph Attack_Chains_Default_Lv2_RL_Recoveries
+      graph Attack_Chains_Default_Lv2_RL_Strike
+      graph Attack_Chains_Default_Lv2_TL_Recoveries
+      graph Attack_Chains_Default_Lv2_TL_Strike
+      graph Attack_Charged_Unblockable_Recoveries
+      graph Attack_Charged_Unblockable_Strike
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Recoveries_OOL_1
+      graph Attack_LH_Recoveries_OOL_2
+      graph Attack_LH_Recoveries_OOL_Minion_1
+      graph Attack_LH_Recoveries_OOL_Minion_2
+      graph Attack_LH_Strike
+      moves e.g. ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, Attack_Chains_Combo_Lv2_LL_BadBlocked, Attack_Chains_Combo_Lv2_LL_GoodBlocked, Attack_Chains_Combo_Lv2_LL_Hit, Attack_Chains_Combo_Lv2_LL_Miss, Attack_Chains_Combo_Lv2_LL_Strike, Attack_Chains_Combo_Lv2_RL_BadBlocked, Attack_Chains_Combo_Lv2_RL_GoodBlocked, Attack_Chains_Combo_Lv2_RL_Hit, Attack_Chains_Combo_Lv2_RL_Miss, Attack_Chains_Combo_Lv2_RL_Strike, Attack_Chains_Default_Lv2_LL_BadBlocked, Attack_Chains_Default_Lv2_LL_GoodBlocked, Attack_Chains_Default_Lv2_LL_Hit, Attack_Chains_Default_Lv2_LL_Miss, Attack_Chains_Default_Lv2_LL_Strike, Attack_Chains_Default_Lv2_RL_BadBlocked, Attack_Chains_Default_Lv2_RL_GoodBlocked, Attack_Chains_Default_Lv2_RL_Hit, Attack_Chains_Default_Lv2_RL_Strike, Attack_Chains_Default_Lv2_TL_BadBlocked, Attack_Chains_Default_Lv2_TL_GoodBlocked
+=== Knight_Hybrid: primary Hero_Knight_Hybrid_M_Poleaxe_RootSet_Primary 4ae87282 (gameobjectpc_01:920afe402478cd94): 229 graphs, 772 moves
+  Hero_Knight_Hybrid_M_Poleaxe_RootSet_Primary            b5f503e9 (gameobjectpc_01:d3fee9bb36656a1c): 171 graphs, 593 moves; not in the primary: 171 graphs, 593 moves
+      graph ActivateSuperState
+      graph ActiveParry
+      graph Attack_Air
+      graph Attack_Heavy_Back_Recoveries
+      graph Attack_Heavy_Back_Strike
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Strike
+      graph Attack_RH_Recoveries
+      graph Attack_RH_Recoveries_OOL_1
+      graph Attack_RH_Recoveries_OOL_2
+      graph Attack_RH_Recoveries_OOL_Finisher
+      graph Attack_RH_Recoveries_OOL_UnblockableFinisher
+      graph Attack_RH_Strike
+      graph Attack_RL_Recoveries
+      graph Attack_RL_Recoveries_OOL_1
+      graph Attack_RL_Recoveries_OOL_2
+      graph Attack_RL_Recoveries_OOL_Finisher
+      graph Attack_RL_Strike
+      graph Attack_Sprint_Recoveries
+      graph Attack_Sprint_Strike
+      graph Attack_StanceBased_Special
+      graph Attack_Strike_OOL
+      graph Attack_Strike_OOL_KillDowned
+      moves e.g. ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, Attack_Chains_Finishers_LH_BadBlocked, Attack_Chains_Finishers_LH_Feint, Attack_Chains_Finishers_LH_GoodBlocked, Attack_Chains_Finishers_LH_Hit, Attack_Chains_Finishers_LH_Miss, Attack_Chains_Finishers_LH_Strike, Attack_Chains_Finishers_LL_BadBlocked, Attack_Chains_Finishers_LL_GoodBlocked, Attack_Chains_Finishers_LL_Hit, Attack_Chains_Finishers_LL_Miss, Attack_Chains_Finishers_LL_Strike, Attack_Chains_Finishers_RH_BadBlocked, Attack_Chains_Finishers_RH_Feint, Attack_Chains_Finishers_RH_GoodBlocked, Attack_Chains_Finishers_RH_Hit, Attack_Chains_Finishers_RH_Miss, Attack_Chains_Finishers_RH_Strike, Attack_Chains_Finishers_RL_BadBlocked, Attack_Chains_Finishers_RL_GoodBlocked, Attack_Chains_Finishers_RL_Hit, Attack_Chains_Finishers_RL_Miss
+=== Knight_Tank: primary Hero_Knight_Tank_FlailShield_RootSet_Primary 459b27d8 (gameobjectpc_01:926a0706931274d0): 216 graphs, 690 moves
+  Hero_Knight_Tank_FlailShield_RootSet_Primary            b5f8815a (gameobjectpc_01:db0e97217768d686): 157 graphs, 522 moves; not in the primary: 157 graphs, 522 moves
+      graph ActivateSuperState
+      graph ActiveParry
+      graph Attack_Air
+      graph Attack_LH_Charged_Recoveries
+      graph Attack_LH_Charged_Strike
+      graph Attack_LH_Lvl1_Recoveries
+      graph Attack_LH_Lvl1_Strike
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Strike
+      graph Attack_RH_Charged_Recoveries
+      graph Attack_RH_Charged_Strike
+      graph Attack_RH_Lvl1_Recoveries
+      graph Attack_RH_Lvl1_Strike
+      graph Attack_RH_Recoveries
+      graph Attack_RH_Recoveries_OOL_1
+      graph Attack_RH_Recoveries_OOL_2
+      graph Attack_RH_Strike
+      graph Attack_RL_Recoveries
+      graph Attack_RL_Recoveries_OOL_1
+      graph Attack_RL_Recoveries_OOL_2
+      graph Attack_RL_Strike
+      graph Attack_Sprint_Shield
+      graph Attack_Sprint_Shield_Recoveries
+      moves e.g. AH_Charge_Normal, AH_Charge_Normal_Lvl1, ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, Attack_Charge, Attack_ChargeExit, Attack_ChargeExit_Lvl1, Attack_EnvironmentBlocked, Attack_LH_BadBlocked, Attack_LH_Charged_BadBlocked, Attack_LH_Charged_GoodBlocked, Attack_LH_Charged_Hit, Attack_LH_Charged_Miss, Attack_LH_Charged_Strike, Attack_LH_GoodBlocked, Attack_LH_Hit, Attack_LH_Lvl1_BadBlocked, Attack_LH_Lvl1_GoodBlocked, Attack_LH_Lvl1_Hit, Attack_LH_Lvl1_Miss, Attack_LH_Lvl1_Strike, Attack_LH_Miss, Attack_LH_Strike
+=== Samurai_Assassin: primary Hero_Samurai_Assassin_Katana_RootSet_Primary 44af4475 (gameobjectpc_01:a0cfa9f3613ef6e3): 205 graphs, 666 moves
+  Hero_Samurai_Assassin_Katana_RootSet_Primary            b5f369cb (gameobjectpc_01:8d14f8d19ca84ddc): 169 graphs, 568 moves; not in the primary: 169 graphs, 568 moves
+      graph ActivateSuperState
+      graph ActiveParry
+      graph ArrowStorm
+      graph AssassinAura
+      graph Attack_Air
+      graph Attack_AoE_Special
+      graph Attack_AoE_Special
+      graph Attack_DodgeForward_Light_Recoveries
+      graph Attack_DodgeForward_Light_Strike
+      graph Attack_DodgeLeft_Light_Recoveries
+      graph Attack_DodgeLeft_Light_Strike
+      graph Attack_DodgeRight_Light_Recoveries
+      graph Attack_DodgeRight_Light_Strike
+      graph Attack_HH_BackDodge_Recovery
+      graph Attack_HH_BackDodge_Strike
+      graph Attack_KillerMove
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Strike
+      graph Attack_RH_Recoveries
+      graph Attack_RH_Strike
+      graph Attack_RL_Recoveries
+      graph Attack_RL_Strike
+      graph Attack_Sprint_Recoveries
+      moves e.g. ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, ArrowStorm, AssassinAura, Attack_AoE_Special_Miss, Attack_AoE_Special_Strike, Attack_DodgeForward_Light_BadBlocked, Attack_DodgeForward_Light_GoodBlocked, Attack_DodgeForward_Light_Hit, Attack_DodgeForward_Light_Miss, Attack_DodgeForward_Light_Strike, Attack_DodgeLeft_Light_BadBlocked, Attack_DodgeLeft_Light_GoodBlocked, Attack_DodgeLeft_Light_Hit, Attack_DodgeLeft_Light_Miss, Attack_DodgeLeft_Light_Strike, Attack_DodgeRight_Light_BadBlocked, Attack_DodgeRight_Light_GoodBlocked, Attack_DodgeRight_Light_Hit, Attack_DodgeRight_Light_Miss, Attack_DodgeRight_Light_Strike, Attack_EnvironmentBlocked, Attack_H_BackDodge_L_Loop
+=== Samurai_Champion: primary Hero_Samurai_Champion_Reaver_RootSet_Primary 49b680e6 (gameobjectpc_00:e62916ac02993d1b): 223 graphs, 682 moves
+  Hero_Samurai_Champion_Reaver_RootSet_Primary            b5f54428 (gameobjectpc_00:9337017d81f734af): 167 graphs, 580 moves; not in the primary: 167 graphs, 580 moves
+      graph ActivateSuperState
+      graph ActiveParry
+      graph ArrowStorm
+      graph Attack_Air
+      graph Attack_AoE_Special
+      graph Attack_AoE_Special
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Strike
+      graph Attack_OOL_Basic_RH_Recoveries
+      graph Attack_OOL_Basic_RH_Strike
+      graph Attack_OOL_Basic_RL_Recoveries
+      graph Attack_OOL_Basic_RL_Strike
+      graph Attack_OOL_Finishers_RH_Recoveries
+      graph Attack_OOL_Finishers_RH_Strike
+      graph Attack_OOL_Finishers_RL_Recoveries
+      graph Attack_OOL_Finishers_RL_Strike
+      graph Attack_OOL_Lv2_RH_Recoveries
+      graph Attack_OOL_Lv2_RH_Strike
+      graph Attack_OOL_Lv2_RL_Recoveries
+      graph Attack_OOL_Lv2_RL_Strike
+      graph Attack_OOL_Minion_1_Heavy_Strike
+      graph Attack_OOL_Minion_1_Light_Strike
+      graph Attack_OOL_Minion_2_Heavy_Strike
+      moves e.g. ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, ArrowStorm, Attack_AoE_Special_Miss, Attack_AoE_Special_Strike_Part1, Attack_AoE_Special_Strike_Part2, Attack_EnvironmentBlocked, Attack_LH_BadBlocked, Attack_LH_Feint, Attack_LH_GoodBlocked, Attack_LH_Hit, Attack_LH_Miss, Attack_LH_Strike, Attack_LL_BadBlocked, Attack_LL_GoodBlocked, Attack_LL_Hit, Attack_LL_Kill_OOL_1_Slave, Attack_LL_Kill_OOL_2_135L, Attack_LL_Kill_OOL_2_135R, Attack_LL_Kill_OOL_2_F, Attack_LL_Miss, Attack_LL_Strike, Attack_LL_Strike_OOL_2_135L_To_LH_135L_And_135R
+=== Samurai_Hybrid: primary Hero_Samurai_Hybrid_Naginata_RootSet_Primary 4a5ebc59 (gameobjectpc_01:82cbf9fc159188d1): 224 graphs, 690 moves
+  Hero_Samurai_Hybrid_Naginata_RootSet_Alternate          b5f7a1ea (gameobjectpc_01:ed81f8015d952dbf): 184 graphs, 537 moves; not in the primary: 184 graphs, 537 moves
+      graph ActivateSuperState
+      graph ActiveParry
+      graph ArrowStorm
+      graph ArrowStrike
+      graph Attack_Air
+      graph Attack_Chains_Default_Lv2_LL_Recoveries
+      graph Attack_Chains_Default_Lv2_LL_Strike
+      graph Attack_Chains_Default_Lv2_RL_Recoveries
+      graph Attack_Chains_Default_Lv2_RL_Strike
+      graph Attack_Chains_Default_Lv2_TL_Recoveries
+      graph Attack_Chains_Default_Lv2_TL_Strike
+      graph Attack_FrontKick_Strike
+      graph Attack_HiddenStance_LH_Recoveries
+      graph Attack_HiddenStance_LH_Strike
+      graph Attack_HiddenStance_LL_Recoveries
+      graph Attack_HiddenStance_LL_Strike
+      graph Attack_HiddenStance_RH_Recoveries
+      graph Attack_HiddenStance_RH_Strike
+      graph Attack_HiddenStance_RL_Recoveries
+      graph Attack_HiddenStance_RL_Strike
+      graph Attack_HiddenStance_TH_Recoveries
+      graph Attack_HiddenStance_TH_Strike
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      moves e.g. ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, ArrowStorm, ArrowStrike, Attack_Chains_Default_Lv2_LL_BadBlocked, Attack_Chains_Default_Lv2_LL_GoodBlocked, Attack_Chains_Default_Lv2_LL_Hit, Attack_Chains_Default_Lv2_LL_Miss, Attack_Chains_Default_Lv2_LL_Strike, Attack_Chains_Default_Lv2_RL_BadBlocked, Attack_Chains_Default_Lv2_RL_GoodBlocked, Attack_Chains_Default_Lv2_RL_Hit, Attack_Chains_Default_Lv2_RL_Miss, Attack_Chains_Default_Lv2_RL_Strike, Attack_Chains_Default_Lv2_TL_BadBlocked, Attack_Chains_Default_Lv2_TL_GoodBlocked, Attack_Chains_Default_Lv2_TL_Hit, Attack_Chains_Default_Lv2_TL_Miss, Attack_Chains_Default_Lv2_TL_Strike, Attack_Chains_Finishers_LL_BadBlocked, Attack_Chains_Finishers_LL_GoodBlocked, Attack_Chains_Finishers_LL_Hit, Attack_Chains_Finishers_LL_Miss
+=== Samurai_Tank: primary Hero_Samurai_Tank_Kensai_RootSet_Primary 4b65b32f (gameobjectpc_01:efbf7827b8b32748): 192 graphs, 693 moves
+  Hero_Samurai_Tank_Kensai_RootSet_Primary                b5f7cd79 (gameobjectpc_01:fa9cbad275e4b1ae): 121 graphs, 425 moves; not in the primary: 121 graphs, 425 moves
+      graph AOE_Special
+      graph ActivateSuperState
+      graph ActiveParry
+      graph ArrowStorm
+      graph Attack_Air
+      graph Attack_LH_FullCharge_Recoveries
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Strike
+      graph Attack_RH_FullCharge_Recoveries
+      graph Attack_RH_Recoveries
+      graph Attack_RH_Recoveries_OOL_1
+      graph Attack_RH_Recoveries_OOL_2
+      graph Attack_RH_Strike
+      graph Attack_RL_Recoveries
+      graph Attack_RL_Recoveries_OOL_1
+      graph Attack_RL_Strike
+      graph Attack_Strike_OOL
+      graph Attack_Strike_OOL_Minion
+      graph Attack_Strike_OOL_Minion_SlaveClip
+      graph Attack_TH_FullCharge_Recoveries
+      graph Attack_TH_Recoveries
+      graph Attack_TH_Strike
+      graph Attack_TL_Recoveries
+      moves e.g. ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, ArrowStorm, Attack_EnvironmentBlocked, Attack_LHFull_Feint, Attack_LH_BadBlocked, Attack_LH_ChargeStrike, Attack_LH_Feint, Attack_LH_FullChargeRecovery, Attack_LH_FullChargeStrike, Attack_LH_GoodBlocked, Attack_LH_Hit, Attack_LH_Miss, Attack_LH_Strike, Attack_LL_BadBlocked, Attack_LL_GoodBlocked, Attack_LL_Hit, Attack_LL_Kill_OOL_1_Slave, Attack_LL_Kill_OOL_2_135L, Attack_LL_Kill_OOL_2_135R, Attack_LL_Kill_OOL_2_F, Attack_LL_Miss, Attack_LL_Strike
+=== Viking_Assassin: primary Hero_Viking_Assassin_M_2x1hAxes_RootSet_Primary 49a5c1eb (gameobjectpc_01:af8a53c78a7cb48f): 217 graphs, 707 moves
+  Hero_Viking_Assassin_M_2x1hAxes_RootSet_Primary         b5f59431 (gameobjectpc_01:b76651128b98f4bf): 157 graphs, 532 moves; not in the primary: 157 graphs, 532 moves
+      graph ActivateSuperState
+      graph ActiveParry
+      graph AssassinAura
+      graph Attack_Air
+      graph Attack_BackwardDodge_01_Recoveries
+      graph Attack_BackwardDodge_02_Recoveries
+      graph Attack_BackwardDodge_03_Recoveries
+      graph Attack_BackwardDodge_Strike
+      graph Attack_Chains_Finishers_LH_Recoveries
+      graph Attack_Chains_Finishers_LH_Strike
+      graph Attack_Chains_Finishers_RH_Recoveries
+      graph Attack_Chains_Finishers_RH_Strike
+      graph Attack_Chains_Finishers_TH_Recoveries
+      graph Attack_Chains_Finishers_TH_Strike
+      graph Attack_Chains_Infinite_LH_Recoveries
+      graph Attack_Chains_Infinite_LH_Strike
+      graph Attack_Chains_Infinite_LL_Recoveries
+      graph Attack_Chains_Infinite_LL_Strike
+      graph Attack_Chains_Infinite_RH_Recoveries
+      graph Attack_Chains_Infinite_RH_Strike
+      graph Attack_Chains_Infinite_RL_Recoveries
+      graph Attack_Chains_Infinite_RL_Strike
+      graph Attack_Chains_Infinite_TL_Recoveries
+      graph Attack_Chains_Infinite_TL_Strike
+      graph Attack_DodgeFront_FrontJump_Recoveries
+      moves e.g. ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, AssassinAura, Attack_BackwardDodge_01_Strike, Attack_BackwardDodge_02_Strike, Attack_BackwardDodge_03_Strike, Attack_BackwardDodge_BadBlocked, Attack_BackwardDodge_GoodBlocked, Attack_BackwardDodge_Hit, Attack_BackwardDodge_Miss, Attack_Chains_Finishers_LH_BadBlocked, Attack_Chains_Finishers_LH_Feint, Attack_Chains_Finishers_LH_GoodBlocked, Attack_Chains_Finishers_LH_Hit, Attack_Chains_Finishers_LH_Miss, Attack_Chains_Finishers_LH_Strike, Attack_Chains_Finishers_RH_BadBlocked, Attack_Chains_Finishers_RH_Feint, Attack_Chains_Finishers_RH_GoodBlocked, Attack_Chains_Finishers_RH_Hit, Attack_Chains_Finishers_RH_Miss, Attack_Chains_Finishers_RH_Strike, Attack_Chains_Finishers_TH_BadBlocked
+=== Viking_Champion: primary Hero_Viking_Champion_2hAxe_RootSet_Primary 4ae313b3 (gameobjectpc_00:dc592ff3767c51e6): 226 graphs, 708 moves
+  Hero_Viking_Champion_2hAxe_RootSet_Primary              b5f66ba4 (gameobjectpc_00:b663b50decafdd52): 198 graphs, 676 moves; not in the primary: 198 graphs, 676 moves
+      graph ActivateSuperState
+      graph ActiveParry
+      graph Attack_Air
+      graph Attack_Chains_Finishers_Charged_Unblockable_Recoveries
+      graph Attack_Chains_Finishers_Charged_Unblockable_Strike
+      graph Attack_ForwardDodge_Light_Recoveries
+      graph Attack_ForwardDodge_Light_Strike
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Strike
+      graph Attack_MoveBack_SideLight_Recoveries
+      graph Attack_MoveBack_SideLight_Strike
+      graph Attack_MoveBack_Stun_LL_Recoveries
+      graph Attack_MoveBack_Stun_LL_Strike
+      graph Attack_MoveBack_Stun_RL_Recoveries
+      graph Attack_MoveBack_Stun_RL_Strike
+      graph Attack_MoveBack_Stun_TL_Recoveries
+      graph Attack_MoveBack_Stun_TL_Strike
+      graph Attack_RH_Heavy2_FromHeavy_Recoveries_OOL
+      graph Attack_RH_HeavyFinisher_FromHeavy_Recoveries_OOL
+      graph Attack_RH_HeavyFinisher_FromLight_Recoveries_OOL
+      graph Attack_RH_HeavyFinisher_Recoveries_OOL
+      graph Attack_RH_Recoveries
+      graph Attack_RH_Recoveries_OOL
+      moves e.g. ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, Attack_Chains_Finishers_Charged_Unblockable_BadBlocked, Attack_Chains_Finishers_Charged_Unblockable_GoodBlocked, Attack_Chains_Finishers_Charged_Unblockable_Hit, Attack_Chains_Finishers_Charged_Unblockable_Left_Feint, Attack_Chains_Finishers_Charged_Unblockable_Left_Miss, Attack_Chains_Finishers_Charged_Unblockable_Left_Strike, Attack_Chains_Finishers_Charged_Unblockable_Right_Feint, Attack_Chains_Finishers_Charged_Unblockable_Right_Miss, Attack_Chains_Finishers_Charged_Unblockable_Right_Strike, Attack_Chains_Finishers_Charged_Unblockable_Top_Feint, Attack_Chains_Finishers_Charged_Unblockable_Top_Miss, Attack_Chains_Finishers_Charged_Unblockable_Top_Strike, Attack_Chains_Finishers_LH_BadBlocked, Attack_Chains_Finishers_LH_Feint, Attack_Chains_Finishers_LH_GoodBlocked, Attack_Chains_Finishers_LH_Hit, Attack_Chains_Finishers_LH_Miss, Attack_Chains_Finishers_LH_Strike, Attack_Chains_Finishers_LL_BadBlocked, Attack_Chains_Finishers_LL_GoodBlocked, Attack_Chains_Finishers_LL_Hit
+  Hero_Viking_Champion_HorseRider_RootSet                 55303311 (gameobjectpc_00:ace58de5289cc8b3): 40 graphs, 204 moves; not in the primary: 39 graphs, 194 moves
+      graph ActiveParry
+      graph Attack_Charged_Unblockable_Recoveries
+      graph Attack_Charged_Unblockable_Strike
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Strike
+      graph Attack_RH_Recoveries
+      graph Attack_RH_Strike
+      graph Attack_RL_Recoveries
+      graph Attack_RL_Strike
+      graph Attacks_RecoveryGlobal
+      graph BumpRecovery
+      graph CampaignFeats
+      graph Cinematic
+      graph Contact_Hit_Combat_Minion
+      graph Contact_Hit_Relax_Minion
+      graph Contact_Hit_ToUnbalance
+      graph Death
+      graph Guardbreak
+      graph Idles_Death
+      graph Idles_Default
+      graph Idles_Falling
+      graph Reactions_Block_Default
+      graph Reactions_Death_AirAttack
+      moves e.g. ActiveParry, Air Attack, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, Attack_Charged_Unblockable_BadBlocked, Attack_Charged_Unblockable_GoodBlocked, Attack_Charged_Unblockable_Hit, Attack_EnvironmentBlocked, Attack_LH_BadBlocked, Attack_LH_Feint, Attack_LH_GoodBlocked, Attack_LH_Hit, Attack_LH_Miss, Attack_LH_Strike, Attack_LL_BadBlocked, Attack_LL_GoodBlocked, Attack_LL_Hit, Attack_LL_Miss, Attack_LL_Strike, Attack_Left_Unblockable_Feint, Attack_Left_Unblockable_Miss, Attack_Left_Unblockable_Strike, Attack_RH_BadBlocked, Attack_RH_Feint, Attack_RH_GoodBlocked, Attack_RH_Hit, Attack_RH_Miss, Attack_RH_Strike, Attack_RL_BadBlocked
+  Hero_Viking_Champion_HorseRider_RootSet                 b5f6804c (gameobjectpc_00:ad02e1d8e587447b): 40 graphs, 200 moves; not in the primary: 40 graphs, 200 moves
+      graph ActiveParry
+      graph Attack_Charged_Unblockable_Recoveries
+      graph Attack_Charged_Unblockable_Strike
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Strike
+      graph Attack_RH_Recoveries
+      graph Attack_RH_Strike
+      graph Attack_RL_Recoveries
+      graph Attack_RL_Strike
+      graph Attacks_RecoveryGlobal
+      graph BumpRecovery
+      graph CampaignFeats
+      graph Cheats
+      graph Cinematic
+      graph Contact_Hit_Combat_Minion
+      graph Contact_Hit_Relax_Minion
+      graph Contact_Hit_ToUnbalance
+      graph Death
+      graph Guardbreak
+      graph Idles_Death
+      graph Idles_Default
+      graph Idles_Falling
+      graph Reactions_Block_Default
+      moves e.g. ActiveParry, Air Attack, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, Attack_Charged_Unblockable_BadBlocked, Attack_Charged_Unblockable_GoodBlocked, Attack_Charged_Unblockable_Hit, Attack_EnvironmentBlocked, Attack_LH_BadBlocked, Attack_LH_Feint, Attack_LH_GoodBlocked, Attack_LH_Hit, Attack_LH_Miss, Attack_LH_Strike, Attack_LL_BadBlocked, Attack_LL_GoodBlocked, Attack_LL_Hit, Attack_LL_Miss, Attack_LL_Strike, Attack_Left_Unblockable_Feint, Attack_Left_Unblockable_Miss, Attack_Left_Unblockable_Strike, Attack_RH_BadBlocked, Attack_RH_Feint, Attack_RH_GoodBlocked, Attack_RH_Hit, Attack_RH_Miss, Attack_RH_Strike, Attack_RL_BadBlocked
+=== Viking_Hybrid: primary Hero_Viking_Hybrid_SpearShield_RootSet_Primary 4b61802c (gameobjectpc_00:d2b84ab12b427e9b): 219 graphs, 735 moves
+  Hero_Viking_Hybrid_SpearShield_RootSet_Primary          b5f26c21 (gameobjectpc_00:bdb422956379974e): 167 graphs, 542 moves; not in the primary: 167 graphs, 542 moves
+      graph ActivateSuperState
+      graph ActiveParry
+      graph Attack_Air
+      graph Attack_AoE_Special
+      graph Attack_AoE_Special
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Strike
+      graph Attack_OOL_Minion_1_Heavy_Strike
+      graph Attack_OOL_Minion_1_Light_Strike
+      graph Attack_OOL_Minion_2_Light_A
+      graph Attack_OOL_Minion_2_Light_B
+      graph Attack_OOL_Minion_Finishers_Heavy_F_Strike
+      graph Attack_OOL_Minion_Finishers_Light_F_Strike
+      graph Attack_RH_Recoveries
+      graph Attack_RH_Recoveries_OOL_01
+      graph Attack_RH_Recoveries_OOL_03
+      graph Attack_RH_Strike
+      graph Attack_RL_Recoveries
+      graph Attack_RL_Recoveries_OOL_01
+      graph Attack_RL_Recoveries_OOL_02_A
+      graph Attack_RL_Recoveries_OOL_02_B
+      graph Attack_RL_Recoveries_OOL_03
+      graph Attack_RL_Strike
+      moves e.g. ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, Attack_AoE_Special_Miss, Attack_AoE_Special_Strike_Part1, Attack_AoE_Special_Strike_Part2, Attack_EnvironmentBlocked, Attack_LH_BadBlocked, Attack_LH_Charge_Max, Attack_LH_Charge_Min, Attack_LH_Feint, Attack_LH_GoodBlocked, Attack_LH_Hit, Attack_LH_Miss, Attack_LH_Miss_old, Attack_LH_Strike, Attack_LH_Strike_Max, Attack_LL_BadBlocked, Attack_LL_GoodBlocked, Attack_LL_Hit, Attack_LL_Miss, Attack_LL_Strike, Attack_RH_BadBlocked, Attack_RH_BadBlocked_OOL_01
+=== Viking_Tank: primary Hero_Viking_Tank_GladiusShield_RootSet_Primary 459b5168 (gameobjectpc_00:9418236ecd9bbe1a): 198 graphs, 670 moves
+  Hero_Viking_Tank_GladiusShield_RootSet_Primary          b5f2db36 (gameobjectpc_00:a0af1fedc0f698e0): 136 graphs, 461 moves; not in the primary: 136 graphs, 461 moves
+      graph AOE_Special
+      graph AOE_Special_Strike
+      graph ActivateSuperState
+      graph ActiveParry
+      graph Attack_Air
+      graph Attack_CounterSlash_Recoveries
+      graph Attack_CounterSlash_Strike
+      graph Attack_CounterStab_Strike
+      graph Attack_Headbutt_Strike
+      graph Attack_LH_Recoveries
+      graph Attack_LH_Recoveries_OOL_01
+      graph Attack_LH_Recoveries_OOL_02
+      graph Attack_LH_Strike
+      graph Attack_LL_Recoveries
+      graph Attack_LL_Recoveries_OOL_01
+      graph Attack_LL_Recoveries_OOL_02
+      graph Attack_LL_Strike
+      graph Attack_LungeSlam_Recoveries
+      graph Attack_LungeSlam_Strike
+      graph Attack_ParryShieldBash_Strike
+      graph Attack_RH_Recoveries
+      graph Attack_RH_Strike
+      graph Attack_RL_Recoveries
+      graph Attack_RL_Strike
+      graph Attack_ShieldCharge_Startup
+      moves e.g. ActivateSuperState, ActivateSuperState_GetUp, ActiveParry, ActiveParry_NoDefense, Air Attack, Air Attack Hit, Air Attack Miss, Air Attack Strike, Air Attack Tracking Target, Attack_CounterSlash_BadBlocked, Attack_CounterSlash_GoodBlocked, Attack_CounterSlash_Hit, Attack_CounterSlash_Miss, Attack_CounterSlash_Strike, Attack_CounterStab_Hit, Attack_CounterStab_Miss, Attack_CounterStab_Strike, Attack_EnvironmentBlocked, Attack_Headbutt_Hit, Attack_Headbutt_Miss, Attack_Headbutt_Strike, Attack_LH_BadBlocked, Attack_LH_BadBlocked_OOL_01, Attack_LH_BadBlocked_OOL_02, Attack_LH_Feint, Attack_LH_GoodBlocked, Attack_LH_GoodBlocked_OOL_01, Attack_LH_GoodBlocked_OOL_02, Attack_LH_Hit, Attack_LH_Hit_OOL_01
