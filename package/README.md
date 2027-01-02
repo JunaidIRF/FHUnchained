@@ -30,11 +30,11 @@ With pictures: [setup guide](https://junaidirf.github.io/unchained-docs/)
 
 ## Play on LAN
 
-1. Every PC needs the same version of FHUnchained and the same mods.
+1. Every PC needs the same version of FHUnchained and the same mods. Other versions can't join.
 2. Host: DEV CHEATS > CUSTOM MATCH > CREATE ONLINE MATCH.
 3. Everyone else: JOIN MATCH.
 
-For arcade together, the host types `fh_arcadecoop 1` and starts a quest. For the story, `fh_storycoop 1` and a mission; the other PC joins right after the host starts.
+For arcade together, the host types `fh_arcadecoop 1` and starts a quest. For the story, `fh_storycoop 1` and a mission: a waiting room opens, the others join, the host starts.
 
 ## Console
 
@@ -54,8 +54,12 @@ The ones you need most:
 | `fh_mapedit` | the map editor, in a match ([keys](https://github.com/JunaidIRF/FHUnchained/blob/main/docs/COMMANDS.md#map-editor)) |
 | `fh_mods add <name>` | an arcade modifier for everyone |
 | `fh_gear max` | your hero's gear at its best |
+| `fh_gear pieces 4` | 4 of each piece to choose from |
 | `fh_emote list` | all emotes of your hero |
 | `fh_apollyon 1` | your Warden is Apollyon |
+| `fh_storyhero <hero>` | the story with any hero, 0 = normal |
+| `fh_survival players 8` | survival for 8, up to 16 |
+| `fh_closelobby 1` | nobody else can join your match |
 
 Another key for the console: `fh_consolekey f10`, or in OfflineTool under Settings.
 
@@ -76,9 +80,10 @@ Another key for the console: `fh_consolekey f10`, or in OfflineTool under Settin
 - `save\`: your save, back it up
 - `custom_arcade\`: your quests
 - `mod_presets\`: your modifier presets
-- `movesets\`: your move changes (one `.txt` per hero, from OfflineTool), and `movedb.json` (the list of moves, don't edit)
+- `movesets\`: your move changes (one `.txt` per hero, from OfflineTool), `movedb.json` and `movechains.json` (the lists of moves, don't edit), `profiles\` and `history\` (for Undo)
 - `maps\`: your layouts of the map editor (made with the first one you save)
 - `mods\`: the mods
+- `logs\`: the logs of the last starts, with their dates. The newest one is `fh_console.log` in the game folder. Send it when something doesn't work.
 - `sdk\`: the kit for making mods
 - `COMMANDS.md`: all commands
 

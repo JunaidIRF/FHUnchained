@@ -117,6 +117,19 @@ static void ftune_back(void);                    /* featgive.c */
 static void ftune_send(void);
 static void ftune_recv(const char *t);
 #include "matchno.c"                           /* LAN: whose match the host's lists belong to */
+static void om_lan_reset(void);                  /* oldmoves.c */
+static void sthero_send(void);                   /* storyhero.c */
+static void sthero_recv(const char *t);
+static void sthero_tick(void);
+static void or_send(void);                       /* ornaments.c */
+static void or_recv(const char *t);
+static void or_tick(void);
+static void sw_recv(const char *t);              /* storywait.c */
+static void sw_tick(void);
+extern void ga_look_prepare(void);               /* overlay/game_assets.cpp */
+static char g_fhu_mode[48];                     /* (below) */
+static void om_link(const char *t, uint32_t ip);
+static LONG mvg_match(void) { return g_match_no; }      /* moves/movegate.c */
 static void fhu_match_start(void) {             /* hook_ModDeps: a match is loading */
     AcquireSRWLockExclusive(&g_fhu_pl_lock);
     g_fhu_pln = 0;
@@ -127,7 +140,8 @@ static void fhu_match_start(void) {             /* hook_ModDeps: a match is load
     fa_reset();
     fw_reset();
     if (g_link_role != 2) { rk_set(0, "a new match"); ft_lock_set(0, "a new match"); rules_reset(); ffa_set(0, "a new match"); }
-    match_forget(); match_new();
+    match_forget(); match_new(); mvg_reset(); om_lan_reset();
+    if (g_fhu_mode[0]) ga_look_prepare();
     camera_reset(); hud_reset();
     fhu_post(FHU_EV_MATCH_START, 0, 0, 0, NULL, NULL, 0);
 }
@@ -290,6 +304,9 @@ static void fhu_link_periodic(void) {           /* link thread: host, every seco
         static ULONGLONG last_same; static char all[1400];
         if (GetTickCount64() - last_same >= 2000) { last_same = GetTickCount64(); link_send_all(all, lc_say(all, sizeof(all))); }
     }
+    static ULONGLONG last_sh;
+    if (GetTickCount64() - last_sh >= 1000) { last_sh = GetTickCount64(); sthero_send(); or_send(); }
+    diffver_send();
     if (g_link_role == 2) return;
     char m[200];
     if (g_link_role == 1 && g_match_no) link_send_all(m, snprintf(m, sizeof(m), "FHU1|NEWM|%ld", (long)g_match_no));
@@ -334,6 +351,7 @@ static int fhu_link_handle(const char *t, uint32_t ip) {
         fhu_post(FHU_EV_LAN, from_host, 0, 0, chan, data, n);
         return 1;
     }
+    if (!strncmp(t, "DIFFVER|", 8)) { diffver_recv(); return 1; }
     if (!strncmp(t, "SAME|", 5)) { lc_recv(t + 5); return 1; }
     if (!strncmp(t, "NEWM|", 5)) { if (g_link_role == 2) match_host_says(atol(t + 5)); return 1; }
     if (match_old()) {                           /* these are still the ones of the match before */
@@ -350,10 +368,16 @@ static int fhu_link_handle(const char *t, uint32_t ip) {
     }
     if (!strncmp(t, "NOST|", 5)) { if (g_link_role == 2) InterlockedExchange(&g_host_nostory, t[5] == '1'); return 1; }
     if (!strncmp(t, "LOOKS|", 6)) { ml_host_says(t[6] == '1'); return 1; }
+    if (!strncmp(t, "ORN|", 4)) { or_recv(t + 4); return 1; }
     if (!strncmp(t, "CARRY|", 6)) { if (g_link_role == 2) fal_recv(t + 6); return 1; }
     if (!strncmp(t, "APO", 3)) { apo_link(t + 3, ip); return 1; }
+    if (!strncmp(t, "OLD", 3)) { om_link(t + 3, ip); return 1; }
+    if (!strncmp(t, "SHERO|", 6)) { sthero_recv(t + 6); return 1; }
+    if (!strncmp(t, "SWAIT|", 6)) { sw_recv(t + 6); return 1; }
     if (!strncmp(t, "PROP|", 5)) { if (g_link_role == 2) pl_recv(t + 5); return 1; }
     if (!strncmp(t, "PROPOK|", 7)) { if (g_link_role != 2) pl_recv_ok(t + 7, ip); return 1; }
+    if (!strncmp(t, "MOVEON|", 7)) { if (g_link_role == 2) mvg_recv(t + 7); return 1; }
+    if (!strncmp(t, "MOVEOK|", 7)) { if (g_link_role != 2) mvg_recv(t + 7); return 1; }
     if (!strncmp(t, "CARRYOK|", 8)) { if (g_link_role != 2) fal_recv_ok(t + 8, ip); return 1; }
     if (!strncmp(t, "SOLD|", 5)) { if (g_link_role == 2) sold_recv(t + 5); return 1; }
     if (!strncmp(t, "BOTHAVE|", 8)) { if (g_link_role != 2) bk_link_have(t + 8, ip); return 1; }
@@ -545,10 +569,10 @@ struct fhu_cmdcall { fhu_command_fn fn; const char *a; void *user; };
 static void fhu_cmdcall_run(void *p) { struct fhu_cmdcall *c = p; c->fn(c->a, c->user); }
 static void help_command(void *console, const char *a) {         /* fh_help [command] */
     static const char *const page[] = {
-        "Match    fh_maxplayers  fh_teamsize  fh_humans  fh_bots  fh_startdelay  fh_mods  fh_selfmods  fh_afkkick",
+        "Match    fh_maxplayers  fh_teamsize  fh_humans  fh_bots  fh_startdelay  fh_mods  fh_selfmods  fh_afkkick  fh_closelobby  fh_allowdiffver",
         "Fight    fh_fighters  fh_teleport  fh_emote  fh_enemyemotes  fh_movelog  fh_spectate",
-        "Heroes   fh_gear  fh_looks  fh_move  fh_oldmoves  fh_npcmoves  fh_apollyon",
-        "Modes    fh_arcade  fh_arcadecoop  fh_storycoop  fh_gamemode  fh_prop",
+        "Heroes   fh_gear  fh_looks  fh_ornament  fh_move  fh_oldmoves  fh_npcmoves  fh_apollyon",
+        "Modes    fh_arcade  fh_arcadecoop  fh_storycoop  fh_storyunlock  fh_gamemode  fh_prop",
         "Sound    fh_maxvoices  fh_soundlimits  fh_soundthreshold  fh_soundducking",
         "Other    fh_overlay  fh_menu  fh_menuscene  fh_modlist  fh_console  fh_consolekey  fh_devnames  fh_location" };
     char w[48] = "", m[400];
@@ -1180,6 +1204,7 @@ static void movelog_command(void *console, const char *a) {
     snprintf(m, sizeof(m), "fh_movelog %s (saved)", v == 0 ? "0: off" : v == 1 ? "1: your moves" : "all: everyone's moves");
     console_print(console, m);
 }
+static void mvv_tick(void);                     /* moves/movevoice.c */
 static void fhu_moves_tick(void) {
     mwatch_tick();
     if (!mods_in_match()) return;
@@ -1238,8 +1263,12 @@ static void fhu_tick(void) {
     fhu_hold_tick();
     fhu_moves_tick();
     input_tick();
+    mvv_tick();
     emote_tick();
     oldmoves_tick();
+    sthero_tick();
+    or_tick();
+    sw_tick();
     featsound_tick();
     fl_tick();
     apo_tick();
@@ -1358,6 +1387,7 @@ static void rootset_command(void *console, const char *a) {
     console_print(console, m); conlog("~ %s", m);
 }
 
+#include "movevoice.c"                       /* voice <move> ...: what is heard with a move */
 #include "oldmoves.c"                        /* fh_oldmoves: the launch-era moveset for your hero */
 #include "menuscene.c"                       /* fh_menuscene: the main menu's background scene */
 

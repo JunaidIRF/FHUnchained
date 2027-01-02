@@ -140,7 +140,7 @@ static void draw_tool_settings(void) {
     float y = OY;
     static Scroll scroll;
     std::string nv;
-    int modes = fhx_gamemode(-1, nullptr, 0, nullptr, 0), rows = modes > 0 ? 15 : 14, row = 0;
+    int modes = fhx_gamemode(-1, nullptr, 0, nullptr, 0), rows = modes > 0 ? 17 : 16, row = 0;
     ScrollView sv = scroll_begin(dl, scroll, x, OY, w, rh * 12, rh, rows, g_f->cur);
     auto next = [&]() {                                // the next row: its place, or skipped (still counts for the keys)
         int i = row++;
@@ -197,6 +197,17 @@ static void draw_tool_settings(void) {
         if (f) desc = "The game's kick for inactivity (off by default in the offline mod). This session only (until the game closes).";
     }
     if (next()) {
+        int host = fhx_get_setting("closelobby_host");
+        b = fhx_get_setting("closelobby") != 0;
+        if (w_onoff_row(dl, x, y, w, "Close the lobby", &b, &f)) { if (host) fhx_cmd(b ? "fh_closelobby 1" : "fh_closelobby 0"); else fhx_ui_sound(0); }
+        if (f) desc = host ? "On: nobody else can join or find your match. Whoever is in stays. Until you leave the lobby." : "Only while you host a match.";
+    }
+    if (next()) {
+        b = fhx_get_setting("allowdiffver") != 0;
+        if (w_onoff_row(dl, x, y, w, "Let other versions of FHUnchained join", &b, &f)) fhx_cmd(b ? "fh_allowdiffver 1" : "fh_allowdiffver 0");
+        if (f) desc = "Off: only players with the same version can join your matches. On: everybody, but the match can end for all of you when the versions differ.";
+    }
+    if (next()) {
         b = fhx_get_setting("arcadecoop") != 0;
         if (w_onoff_row(dl, x, y, w, "Arcade quests for LAN co-op", &b, &f)) fhx_cmd(b ? "fh_arcadecoop 1" : "fh_arcadecoop 0");
         if (f) desc = "Host arcade quests so a LAN player can join. This session only (until the game closes).";
@@ -204,7 +215,7 @@ static void draw_tool_settings(void) {
     if (next()) {
         b = fhx_get_setting("storycoop") != 0;
         if (w_onoff_row(dl, x, y, w, "Story missions for LAN co-op", &b, &f)) fhx_cmd(b ? "fh_storycoop 1" : "fh_storycoop 0");
-        if (f) desc = "Host story missions so a LAN player can join. This session only (until the game closes).";
+        if (f) desc = "Host story missions so LAN players can join: a waiting room opens before the mission. Until the game closes.";
     }
     if (next()) {
         std::string name = ini_get("player", "name");
@@ -257,7 +268,7 @@ static void draw_tool_settings(void) {
     g_tf_reset_what = "this page (session options, LAN address, no network adapter, big match sound, faster cloth, modifier icons; your player name stays)";
     bool back = tool_footer(dl, desc, true);
     if (g_tf_hit == 2) {                               // the mod's defaults: the game's numbers, no extra wait, kick off, no co-op
-        for (const char *c : { "fh_maxplayers 0", "fh_humans 16", "fh_startdelay 0", "fh_afkkick 0", "fh_arcadecoop 0", "fh_storycoop 0", "fh_gamemode 0", "fh_mods nostory 1", "fh_mods icons 0" }) fhx_cmd(c);
+        for (const char *c : { "fh_maxplayers 0", "fh_humans 16", "fh_startdelay 0", "fh_afkkick 0", "fh_arcadecoop 0", "fh_storycoop 0", "fh_gamemode 0", "fh_mods nostory 1", "fh_mods icons 0", "fh_allowdiffver 0" }) fhx_cmd(c);
         ini_set("lan", "ip", "");
         ini_set("lan", "nonetworkadapter", "0");
         ini_set("sound", "bigmatch_audio", "0");
@@ -275,7 +286,7 @@ static void draw_tool_settings(void) {
 struct TLink { std::string target; int type = 0, start = 0, end = 0; };
 struct TMove { std::string id, name, group, ab, ha; float stam = -1, range = -1; int len = 0, undodge = -1; std::vector<TLink> links; };   // undodge: 0 can be dodged, 1 the game's own undodgeable attack, -1 none
 struct TAb { std::string name; float damage = -1; std::unordered_map<std::string, float> f; };   // f: every field
-struct THero { std::string name, key; std::vector<std::string> own; };
+struct THero { std::string name, key, set; std::vector<std::string> own; bool npc() const { return !key.compare(0, 3, "Npc"); } bool part() const { return key == "NpcApollyon"; } };      // set: the root set's id; npc: no hero (the guardian ...), part: only some moves of her own, no whole moveset
 static std::vector<THero> g_th;
 static std::unordered_map<std::string, TMove> g_tm;
 static std::unordered_map<std::string, TAb> g_ta;
@@ -334,6 +345,7 @@ static DWORD WINAPI tool_db_load(LPVOID) {
         THero h;
         h.name = json_str(o, "name");
         h.key = json_str(o, "key");
+        h.set = json_str(o, "rootset");
         h.own = json_str_array(o, "own");
         g_th.push_back(h);
         p = e;
@@ -383,7 +395,7 @@ static DWORD WINAPI tool_db_load(LPVOID) {
                 TAb a;
                 a.name = json_str(o, "n");
                 std::string v = json_str(o, "damage"); if (!v.empty()) a.damage = (float)atof(v.c_str());
-                static const char *const fields[] = { "damage", "stamina_damage", "bleed", "unblockable", "interruptible", "knockback",
+                static const char *const fields[] = { "damage", "stamina_damage", "effect", "unblockable", "interruptible", "knockback",
                                                       "knockback_block", "chip_damage", "can_unbalance", "can_kill", "can_bleed",
                                                       "can_stun", "revenge_gain" };
                 for (const char *fn : fields) { v = json_str(o, fn); if (!v.empty()) a.f[fn] = (float)atof(v.c_str()); }
@@ -408,7 +420,7 @@ static DWORD WINAPI tool_db_load(LPVOID) {
             q = d + 1;
         }
     }
-    std::sort(g_th.begin(), g_th.end(), [](const THero &a, const THero &b) { return _stricmp(a.name.c_str(), b.name.c_str()) < 0; });
+    std::stable_sort(g_th.begin(), g_th.end(), [](const THero &a, const THero &b) { return a.npc() != b.npc() ? b.npc() : !a.npc() && _stricmp(a.name.c_str(), b.name.c_str()) < 0; });      // the characters that are no heroes at the end, as in the file (Apollyon last)
     char m[160];
     snprintf(m, sizeof(m), "~ tool: movedb: %d heroes, %d moves, %d abilities", (int)g_th.size(), (int)g_tm.size(), (int)g_ta.size());
     fhx_log(m);
@@ -435,6 +447,11 @@ static bool tool_line_key(const std::string &line, std::string *key, std::string
     }
     if (w.empty() || w[0][0] == '#') return false;
     if ((w[0] == "move" || w[0] == "ability") && w.size() >= 4) { *key = w[0] + "|" + w[1] + "|" + w[2]; *val = w[3]; return true; }
+    if (w[0] == "copy" && w.size() >= 3) { *key = "copy|" + w[1]; *val = w[2]; for (size_t k = 3; k < w.size(); k++) *val += " " + w[k]; return true; }
+    if (w[0] == "add" && (w.size() == 4 || w.size() == 6)) { *key = "add|" + w[1] + "|" + w[2] + "." + w[3]; *val = w[2]; for (size_t k = 3; k < w.size(); k++) *val += " " + w[k]; return true; }
+    if (w[0] == "moveset" && w.size() >= 3) { *key = "set|" + w[1]; *val = w[2]; return true; }
+    if (w[0] == "voice" && w.size() >= 3) { *key = "voice|" + w[1]; *val = w[2]; return true; }
+    if (w[0] == "replace" && w.size() >= 5 && w[3] == "for") { *key = "rfor|" + w[1] + "|" + w[4]; *val = w[2]; return true; }
     if (w[0] == "anim" && w.size() >= 3) { *key = "anim|" + w[1]; *val = w[2]; return true; }
     if (w[0] == "replace" && w.size() >= 3) { *key = "repl|" + w[1]; *val = w[2]; return true; }
     if (w[0] == "link" && w.size() >= 4) {
@@ -495,7 +512,7 @@ static std::string tool_safe_name(const std::string &n) {
 }
 // the game's limits (src/moves/moves.c / movelink.c; OfflineTool checks the same): changes, animation copies, added links
 // (all, and per move). A note for the page when a new change would go over one.
-static const int k_max_edits = 2048, k_max_anims = 48, k_max_repls = 48, k_max_xlinks = 256, k_max_xper = 8;
+static const int k_max_edits = 2048, k_max_anims = 48, k_max_repls = 128, k_max_xlinks = 256, k_max_xper = 12;
 static bool tool_room_for(const std::string &key, int adding = 1) {
     if (g_tedit.count(key)) return true;                 // replaces a line, no new one
     int edits = 0, anims = 0, repls = 0, xl = 0, xper = 0;
@@ -515,9 +532,15 @@ static bool tool_room_for(const std::string &key, int adding = 1) {
     if (!is_x && !is_a && !is_r && edits + adding > k_max_edits) { tool_note("The game takes up to " + std::to_string(k_max_edits) + " changes."); return false; }
     return true;
 }
+static std::string g_hist_last; static ULONGLONG g_hist_time;          // overlay_moves2.inc: for Undo
+static void hist_note(const std::string &what = "");
+static bool tool_first_for(const std::string &key, const std::string &raw);      // a hero with another hero's moveset
+static bool hist_same(const std::string &key) { return key == g_hist_last && GetTickCount64() - g_hist_time < 3000; }      // (a value turned step by step is one change)
 // set (val non-empty) or remove (val empty) one change, then reload the game's list
 static void tool_write_edit(const std::string &key, const std::string &val, const std::string &raw_line, const std::string &hero) {
     if (!val.empty() && !tool_room_for(key)) return;
+    if (!val.empty() && tool_first_for(key, raw_line)) return;
+    if (!hist_same(key)) hist_note();
     static const char *header = " moves, saved by OfflineTool. One change per line: ability|move <id> <field> <value>  (names after ;)";
     std::string hero_path = tool_movesets_dir() + "\\" + tool_safe_name(hero) + ".txt";
     bool hero_done = val.empty();
@@ -547,12 +570,14 @@ static void tool_write_edit(const std::string &key, const std::string &val, cons
     char m[300];
     snprintf(m, sizeof(m), "~ tool: moves: %s %s", key.c_str(), val.empty() ? "removed" : val.c_str());
     fhx_log(m);
+    hist_note(key);
     tool_load_edits(true);
     fhx_cmd("fh_move reload");
 }
 // removes these changes from every movesets file at once (one write per file, one reload): the resets
 static void tool_remove_keys(std::vector<std::string> keys) {
     if (keys.empty()) return;
+    hist_note();
     std::sort(keys.begin(), keys.end());
     for (auto &path : tool_files()) {
         std::vector<std::string> lines = tool_read_lines(path), out;
@@ -576,6 +601,7 @@ static void tool_remove_keys(std::vector<std::string> keys) {
     char m[120];
     snprintf(m, sizeof(m), "~ tool: moves: %d change(s) removed", (int)keys.size());
     fhx_log(m);
+    hist_note();
     tool_load_edits(true);
     fhx_cmd("fh_move reload");
 }
@@ -627,8 +653,8 @@ static int g_mv_level;                           // 0 heroes, 1 the hero's attac
 static bool g_mv_repl;
 static int g_mv_hero = -1, g_mv_src_hero = -1;   // 3 / 4 copy from a hero (g_mv_repl: the whole move, else the animation), 5 timings and added links, 6 add a link
 static std::string g_mv_move;
-static Focus g_mv_focus[7];
-static Scroll g_mv_scroll[7];
+static Focus g_mv_focus[15];
+static Scroll g_mv_scroll[15];
 static bool g_mv_whole;                          // add a link: the whole move as its window
 static std::string fmtf(float v) { char b[32]; snprintf(b, sizeof(b), "%g", v); return b; }
 static bool ends_with(const std::string &n, const char *sfx) { size_t k = strlen(sfx); return n.size() >= k && n.compare(n.size() - k, k, sfx) == 0; }
@@ -842,14 +868,18 @@ static const std::vector<std::pair<const TMove *, int>> &tool_link_choices(int h
 // level 5: the attack's links (opens / closes, one frame a step, past its end = off) and its added links (window,
 // remove); level 6: add a link = a copy of one link of the hero's moves (OfflineTool's "Add a link..."). Called inside
 // draw_tool_moves (screen, title and focus begun); ends the screen.
+static void moves_search(ImDrawList *dl, float y, int which, const char *hint);
+static void moves_filter(std::vector<const TMove *> &at, const char *find);
+static char g_mv_find[2][64];                    // the hero's own page, the page to copy from
+#include "overlay_moves2.inc"
 static void draw_tool_timings(ImDrawList *dl) {
     const char *desc = nullptr;
     static std::string dbuf;
     const THero &h = g_th[g_mv_hero];
     auto it = g_tm.find(g_mv_move);
     if (it == g_tm.end()) { g_mv_level = 1; focus_end(); ImGui::End(); return; }
-    const TMove &m = it->second;
     tool_load_edits(false);
+    const TMove &m = tool_act(h, it->second);
     std::string mc = h.name + ": " + m.name + " (" + m.group + ")";
     auto timings_reset = [&]() {                       // "Game timings for this attack" and F1
         std::vector<std::string> keys;
@@ -1015,7 +1045,6 @@ static void draw_tool_timings(ImDrawList *dl) {
 }
 
 // the search row above a list of moves: what is typed counts at once, Enter or Esc closes the box
-static char g_mv_find[2][64];                    // the hero's own page, the page to copy from
 static void moves_search(ImDrawList *dl, float y, int which, const char *hint) {
     int row = g_f->n;
     std::string nv;
@@ -1085,8 +1114,9 @@ static void draw_tool_moves(void) {
         desc = f ? "On = the moves you changed are used. Off = every move is the game's own; your changes are kept. In a LAN session the host's moves count."
                  : "Pick a hero to change their attacks (saved like OfflineTool's Moves tab, the game reloads them at once).";
         focus_end();
-        g_tf_reset_what = "ALL moves of ALL heroes to the game's own"; g_tf_reset_label = "Reset all moves";
+        g_tf_reset_what = "ALL moves of ALL heroes to the game's own"; g_tf_reset_label = "Reset all moves"; g_tf_apply = "Undo, changes, profiles";
         back = tool_footer(dl, desc);
+        if (g_tf_hit == 3) { g_mv_level = 14; g_mv_focus[14].cur = 0; tool_load_edits(true); }
         if (g_tf_hit == 2) moves_reset_all();
         if (back) { tool_back(); ImGui::End(); return; }
         ImGui::End();
@@ -1094,27 +1124,35 @@ static void draw_tool_moves(void) {
     } else if (g_mv_level == 1) {
         // the hero's attacks
         const THero &h = g_th[g_mv_hero];
-        auto at = tool_attacks_of(h, g_mv_all);
         tool_load_edits(false);
+        auto at = tool_attacks_of(tool_list(h), g_mv_all);
         hero_art(dl, h.key, 1430, 690);
         moves_search(dl, 228, 0, g_mv_all ? "all moves" : "all attacks");
         moves_filter(at, g_mv_find[0]);
-        int n = (int)at.size();
+        int ex = g_mv_find[0][0] ? 0 : 2, n = (int)at.size() + ex;
         ScrollView sv = scroll_begin(dl, g_mv_scroll[1], 86, 290, 900, 68 * 8, 68, n, g_f->cur - 1);
-        for (int i = 0; i < n; i++) {
-            if (i < sv.first || i > sv.last) { g_f->n++; continue; }
+        for (int j = 0; j < n; j++) {
+            if (j < sv.first || j > sv.last) { g_f->n++; continue; }
+            if (j < ex) {
+                std::string now = tool_edit("set|" + h.set), lab = j ? "A move on a button" : "Whole moveset: its own";
+                if (!j && !now.empty()) for (auto &x : g_th) if (x.set == now) lab = "Whole moveset: " + x.name + "  *";
+                if (w_list_item(dl, 86, scroll_row_y(sv, j), 900, lab.c_str())) { int l = j ? 7 : 13; g_mb_when = 0; g_mv_level = l; g_mv_focus[l].cur = 0; g_mv_scroll[l].off = 0; }
+                if (g_f->cur == j + 1) desc = j ? "Another hero's move (or one of its own) on a button: in a dodge, standing ..." : "Fight with every move of another hero.";
+                continue;
+            }
+            int i = j - ex;
             bool changed = false;
-            std::string pre = "move|" + at[i]->id + "|", xpre = "xlink|" + at[i]->id + "|", ab = "ability|" + at[i]->ab + "|", an = "anim|" + at[i]->id, rp = "repl|" + at[i]->id;
-            for (auto &kv : g_tedit) if (!kv.first.compare(0, pre.size(), pre) || !kv.first.compare(0, xpre.size(), xpre) || !kv.first.compare(0, ab.size(), ab) || kv.first == an || kv.first == rp) { changed = true; break; }
+            std::string pre = "move|" + at[i]->id + "|", xpre = "xlink|" + at[i]->id + "|", ab = "ability|" + at[i]->ab + "|", an = "anim|" + at[i]->id, rp = tool_row_key(h, at[i]->id), bt = "add|" + at[i]->id + "|";
+            for (auto &kv : g_tedit) if (!kv.first.compare(0, bt.size(), bt) || !kv.first.compare(0, pre.size(), pre) || !kv.first.compare(0, xpre.size(), xpre) || !kv.first.compare(0, ab.size(), ab) || kv.first == an || kv.first == rp) { changed = true; break; }
             std::string label = at[i]->name + (changed ? "  *" : "");
-            if (w_list_item(dl, 86, scroll_row_y(sv, i), 900, label.c_str())) { g_mv_move = at[i]->id; g_mv_level = 2; g_mv_focus[2].cur = 0; }
-            if (g_f->cur == i + 1) {
-                dbuf = at[i]->group + (changed ? "  (changed: *)" : "");
+            if (w_list_item(dl, 86, scroll_row_y(sv, j), 900, label.c_str())) { g_mv_move = at[i]->id; g_mv_level = 2; g_mv_focus[2].cur = 0; }
+            if (g_f->cur == j + 1) {
+                dbuf = at[i]->group + (changed ? "  (changed: *)" : "") + (tool_set_hero(h) ? ".  " + tool_list(h).name + "'s move: a change counts only for " + h.name + "." : "");
                 desc = dbuf.c_str();
             }
         }
         scroll_end(sv);
-        if (!n) text(dl, F_LIST, P(111, 310), txt(0.7f), g_mv_find[0][0] ? "No move has that name." : "No attacks for this hero in the move list.");
+        if (at.empty()) text(dl, F_LIST, P(111, ex ? 446.f : 310.f), txt(0.7f), g_mv_find[0][0] ? "No move has that name." : "No attacks for this hero in the move list.");
         focus_end();
         g_tf_reset_what = "every change of this hero (values, feints, links, copies)";
         g_tf_apply = g_mv_all ? "Attacks only" : "All moves";
@@ -1128,7 +1166,16 @@ static void draw_tool_moves(void) {
                 for (auto &kv : g_tedit)
                     if (!kv.first.compare(0, pre.size(), pre) || !kv.first.compare(0, xp.size(), xp) || kv.first == "anim|" + id || kv.first == "repl|" + id ||
                         (!ap.empty() && !kv.first.compare(0, ap.size(), ap))) keys.push_back(kv.first);
+                std::string bt = "add|" + id + "|", c = tool_edit("repl|" + id);
+                if (tool_is_copy(c)) for (auto &k : tool_copy_keys(c)) keys.push_back(k);
+                for (auto &kv : g_tedit) if (!kv.first.compare(0, bt.size(), bt) || kv.first == "voice|" + id) {
+                    keys.push_back(kv.first);
+                    auto w = tool_words(kv.second);
+                    if (!w.empty() && tool_is_copy(w[0])) for (auto &k : tool_copy_keys(w[0])) keys.push_back(k);
+                }
             }
+            if (g_tedit.count("set|" + h.set)) keys.push_back("set|" + h.set);
+            for (auto &kv : g_tedit) if (!kv.first.compare(0, 5, "rfor|") && ends_with(kv.first, ("|" + h.set).c_str())) { keys.push_back(kv.first); if (tool_is_copy(kv.second)) for (auto &k : tool_copy_keys(kv.second)) keys.push_back(k); }
             std::sort(keys.begin(), keys.end());
             keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
             tool_remove_keys(keys);
@@ -1136,6 +1183,9 @@ static void draw_tool_moves(void) {
         }
         if (back && !was_editing) { g_mv_level = 0; ImGui::End(); return; }
         ImGui::End();
+        return;
+    } else if (g_mv_level >= 7) {
+        draw_tool_moves2(dl);
         return;
     } else if (g_mv_level >= 5) {
         draw_tool_timings(dl);
@@ -1158,9 +1208,10 @@ static void draw_tool_moves(void) {
                 const char *label = i == 0 ? (g_mv_repl ? "Its own move" : "Its own animation") : g_th[i - 1].name.c_str();
                 if (!w_list_item(dl, 86, scroll_row_y(sv, i), 700, label)) continue;
                 if (i == 0 && g_mv_repl) {
-                    const TMove *t2 = tool_oos_twin(h, m);
-                    std::vector<std::string> ks = { "repl|" + m.id };
-                    if (t2) ks.push_back("repl|" + t2->id);
+                    const TMove *t2 = tool_oos_twin(tool_list(h), m);
+                    std::vector<std::string> ks = { tool_row_key(h, m.id) };
+                    if (t2) ks.push_back(tool_row_key(h, t2->id));
+                    for (const TMove *d : { &m, t2 }) if (d) { std::string c = tool_edit(tool_row_key(h, d->id)); if (tool_is_copy(c)) for (auto &k : tool_copy_keys(c)) ks.push_back(k); }
                     tool_remove_keys(ks);
                     g_mv_level = 2;
                 } else if (i == 0) {              // remove the copies: the move, its recoveries, its out-of-stamina twin
@@ -1201,19 +1252,14 @@ static void draw_tool_moves(void) {
                 std::string label = sh.name + ": " + at[i]->name;
                 bool pick = w_list_item(dl, 86, scroll_row_y(sv, i), 900, label.c_str());
                 if (pick && g_mv_repl) {
-                    const TMove *d2 = tool_oos_twin(h, m), *s2 = tool_oos_twin(sh, *at[i]);
+                    const TMove *d2 = tool_oos_twin(tool_list(h), m), *s2 = tool_oos_twin(sh, *at[i]);
                     std::vector<std::pair<const TMove *, const TMove *>> prs;
                     if (m.id != at[i]->id) prs.push_back({ &m, at[i] });
                     if (d2 && s2 && d2->id != s2->id) prs.push_back({ d2, s2 });
                     int fresh = 0;
                     for (auto &pr : prs) fresh += !g_tedit.count("repl|" + pr.first->id);
                     if (!fresh || tool_room_for("repl|" + std::string("new"), fresh)) {
-                        std::vector<std::string> ks;
-                        for (auto &pr : prs) for (auto &k : tool_replaced_keys(h, *pr.first)) ks.push_back(k);
-                        tool_remove_keys(ks);
-                        for (auto &pr : prs)
-                            tool_write_edit("repl|" + pr.first->id, pr.second->id,
-                                            "replace " + pr.first->id + " " + pr.second->id + " ; " + h.name + ": " + pr.first->name + " is the whole move " + sh.name + " " + pr.second->name, h.name);
+                        tool_replace_own(h, prs, sh, false, false);
                         for (auto &kv : g_tedit)
                             if (!m.ab.empty() && !kv.first.compare(0, m.ab.size() + 9, "ability|" + m.ab + "|")) {
                                 tool_note("Values you changed earlier (damage...) also belong to other moves, e.g. without lock-on: they stay.");
@@ -1233,7 +1279,7 @@ static void draw_tool_moves(void) {
                                         "anim " + pr.first->id + " " + pr.second->id + " ; " + h.name + ": " + pr.first->name + " with the animation of " + sh.name + " " + pr.second->name, h.name);
                 }
                 if (g_f->cur == i + 1 && g_mv_repl) {
-                    dbuf = "The attack becomes " + sh.name + "'s real move: movement, hit, what it does to the target, recoveries and follow-ups. " + at[i]->group;
+                    dbuf = "The attack becomes " + sh.name + "'s real move: movement, hit, what it does to the target and recoveries, with values of its own. " + at[i]->group;
                     desc = dbuf.c_str();
                 } else if (g_f->cur == i + 1) {
                     int np = (int)tool_anim_pairs(h, m, sh, *at[i]).size();
@@ -1256,17 +1302,24 @@ static void draw_tool_moves(void) {
         const THero &h = g_th[g_mv_hero];
         auto it = g_tm.find(g_mv_move);
         if (it == g_tm.end()) { g_mv_level = 1; focus_end(); ImGui::End(); return; }
-        const TMove &m = it->second;
+        const TMove &m0 = it->second;                     // the hero's move; m = what it is now (a private copy of another one: its values)
         tool_load_edits(false);
-        text(dl, F_LIST, P(117, 228), txt(0.85f), upper(m.name.c_str()).c_str());
+        const TMove &m = tool_act(h, m0);
+        const THero &hl = tool_list(h);                   // whose moves these are (a whole moveset of another hero)
+        bool copy = &m != &m0;
+        text(dl, F_LIST, P(117, 228), txt(0.85f), upper(copy ? (m0.name + " = " + tool_label(tool_copy_src(m.id)->id)).c_str() : m.name.c_str()).c_str());
         std::string mc = h.name + ": " + m.name + " (" + m.group + ")";
         auto ab = g_ta.find(m.ab);
         // the rows
         struct Row { int kind; std::string label, help, key, line_pre, comment; float def, step, lo, hi; const TMove *rec; const TMove *tp; int tk; };
-        enum { R_NUM, R_BOOL, R_MS, R_HA, R_FEINT_OWN, R_FEINT, R_REPL, R_ANIM, R_TIMINGS };
+        enum { R_NUM, R_BOOL, R_MS, R_HA, R_FEINT_OWN, R_FEINT, R_REPL, R_ANIM, R_TIMINGS, R_AFTER, R_HIT, R_VOICE, R_BUTTON, R_EFFECT };
         std::vector<Row> rows;
         rows.push_back({ R_REPL, "Whole move", "Make this attack another hero's real move: its movement, hit, what it does to the target, timing and follow-ups "
-                         "(the values below are not used then). Enter to pick.", "repl|" + m.id, "", "", 0, 0, 0, 0, nullptr, nullptr, 0 });
+                         "(it gets values of its own). Enter to pick.", tool_row_key(h, m0.id), "", "", 0, 0, 0, 0, nullptr, nullptr, 0 });
+        if (copy) {
+            rows.push_back({ R_AFTER, "After it", "What it goes on with: the follow-ups of the hero it comes from, or your hero's own ones (as after the move it replaces).", "", "", "", 0, 0, 0, 0, nullptr, nullptr, 0 });
+            rows.push_back({ R_HIT, "When hit in it", "Your hero's reactions, or also what only the other hero does when hit in that move (a counter, say).", "", "", "", 0, 0, 0, 0, nullptr, nullptr, 0 });
+        }
         if (ab != g_ta.end()) {
             const TAb &A = ab->second;
             std::string ac = h.name + ": " + A.name, apre = "ability " + m.ab + " ";
@@ -1274,7 +1327,7 @@ static void draw_tool_moves(void) {
             static const AF afs[] = {
                 { "damage", "Damage", "Health damage of its attack ability (moves that use the same ability change too).", R_NUM, 1, 999 },
                 { "stamina_damage", "Stamina damage", "Stamina the target loses when hit.", R_NUM, 1, 999 },
-                { "bleed", "Bleed", "Bleed damage.", R_NUM, 1, 999 },
+                { "effect", "A hit leaves", "Bleed or fire on the one who is hit, as the game has it for these heroes. Left and right change it.", R_EFFECT, 1, 5 },
                 { "unblockable", "Unblockable", "Cannot be blocked.", R_BOOL, 1, 1 },
                 { "interruptible", "Interruptible", "Can be interrupted by a hit.", R_BOOL, 1, 1 },
                 { "chip_damage", "Chip damage", "Deals chip damage when blocked.", R_BOOL, 1, 1 },
@@ -1307,16 +1360,16 @@ static void draw_tool_moves(void) {
                                        { "_BadBlocked", "Block recovery (ms)", "The move after this attack is blocked (its _BadBlocked move): its length." } };
         auto ends = [](const std::string &n, const char *sfx) { size_t k = strlen(sfx); return n.size() >= k && n.compare(n.size() - k, k, sfx) == 0; };
         for (auto &rd : recs) {
-            const TMove *r = nullptr;
-            for (auto &l : m.links) { auto t = g_tm.find(l.target); if (t != g_tm.end() && ends(t->second.name, rd.suffix)) { r = &t->second; break; } }
-            for (size_t li = 0; !r && li < m.links.size(); li++) {          // "Link To <graph>": the hero's move in that graph
+            const TMove *r = copy ? tool_rec_of(m, rd.suffix) : nullptr;
+            if (!copy) for (auto &l : m.links) { auto t = g_tm.find(l.target); if (t != g_tm.end() && ends(t->second.name, rd.suffix)) { r = &t->second; break; } }
+            for (size_t li = 0; !copy && !r && li < m.links.size(); li++) {          // "Link To <graph>": the hero's move in that graph
                 auto t = g_ttn.find(m.links[li].target);
                 if (t == g_ttn.end()) continue;
                 std::string gname = t->second;
                 if (!gname.compare(0, 8, "Link To ")) gname = gname.substr(8);
                 size_t sp = gname.find(" (");
                 if (sp != std::string::npos) gname = gname.substr(0, sp);
-                for (auto &id : h.own) { auto mm = g_tm.find(id); if (mm != g_tm.end() && mm->second.group == gname && ends(mm->second.name, rd.suffix)) { r = &mm->second; break; } }
+                for (auto &id : hl.own) { auto mm = g_tm.find(id); if (mm != g_tm.end() && mm->second.group == gname && ends(mm->second.name, rd.suffix)) { r = &mm->second; break; } }
             }
             if (r && r->len > 0)
                 rows.push_back({ R_MS, rd.label, rd.help, "move|" + r->id + "|length", "move " + r->id + " length ", h.name + ": " + r->name + " (" + r->group + ")",
@@ -1325,15 +1378,17 @@ static void draw_tool_moves(void) {
         if (!m.ha.empty()) rows.push_back({ R_HA, "Hyper armor", "Hyper armor in all the move's defense phases. partly = the game's own, only in some phases.",
                                            "move|" + m.id + "|hyper_armor", mpre + "hyper_armor ", mc, m.ha == "yes" ? 1.0f : m.ha == "no" ? 0.0f : 0.5f, 1, 0, 1, nullptr, nullptr, 0 });
         int own = tool_feint_link(m);
-        const TMove *tp = own < 0 ? tool_feint_template(h, m) : nullptr;
+        const TMove *tp = own < 0 ? tool_feint_template(hl, m) : nullptr;
         if (own >= 0) rows.push_back({ R_FEINT_OWN, "Feint", "This attack has a feint of its own (its window: OfflineTool's Timings).", "", "", "", 0, 0, 0, 0, nullptr, nullptr, 0 });
         else if (tp) {
             int k = tool_feint_link(*tp);
             rows.push_back({ R_FEINT, "Feint", "Give this attack a feint: the feint of " + tp->name + " (its window, its button).",
                              "xlink|" + m.id + "|" + tp->id + "." + std::to_string(k), "", "", 0, 0, 0, 0, nullptr, tp, k });
         }
+        rows.push_back({ R_BUTTON, "On a button", "Start another move out of this one with a button (any move of any hero, with values of its own). Enter to pick.", "", "", "", 0, 0, 0, 0, nullptr, nullptr, 0 });
         rows.push_back({ R_TIMINGS, "Timings and links", "When each of its links can be taken (chains, feints, cancels, recoveries), and links added from "
                          "the hero's other moves. Enter to open.", "", "", "", 0, 0, 0, 0, nullptr, nullptr, 0 });
+        rows.push_back({ R_VOICE, "Voice", "What is heard with this move. Not every hero has shouts of his own.", "voice|" + m.id, "", "", 0, 0, 0, 0, nullptr, nullptr, 0 });
         rows.push_back({ R_ANIM, "Animation", "Play another hero's animation for this attack (its recoveries and out-of-stamina version too). Enter to pick.",
                          "anim|" + m.id, "", "", 0, 0, 0, 0, nullptr, nullptr, 0 });
         // draw them
@@ -1361,6 +1416,19 @@ static void draw_tool_moves(void) {
                     tool_write_edit(r.key, def ? "" : fmtf(nv), r.line_pre + fmtf(nv) + " ; " + r.comment, h.name);
                 }
                 break;
+            case R_EFFECT:
+            {
+                // the value is the place in this list (src/moves/moveeffect.c); the same names as in OfflineTool. The last one can't be picked (a second bleed of Peacekeeper's)
+                static const char *const names[] = { "Nothing", "Bleed (Nobushi)", "Bleed (Peacekeeper)", "Bleed (Shaman)", "Bleed (Valkyrie)", "Fire", "Bleed (Peacekeeper's stab)" };
+                int now = v >= 0 && v <= 6 ? (int)v : 0, own = r.def >= 0 && r.def <= 6 ? (int)r.def : 0;
+                shown = std::string(names[now]) + (has ? std::string("   (game: ") + names[own] + ")" : "");
+                d = w_option(dl, x, y, w, r.label.c_str(), shown.c_str(), true, 720.0f / 1255.0f, &f);
+                if (d) {
+                    int nv = now == 6 ? (d > 0 ? 0 : 5) : (now + d + 6) % 6;
+                    tool_write_edit(r.key, nv == own ? "" : std::to_string(nv), r.line_pre + std::to_string(nv) + " ; " + r.comment, h.name);
+                }
+                break;
+            }
             case R_BOOL:
             {
                 bool onv = v != 0;                         // the game's toggle box ("*" in the label: changed)
@@ -1411,10 +1479,32 @@ static void draw_tool_moves(void) {
                 if (f && (g_enter || click)) { g_mv_level = 5; g_mv_focus[5].cur = 0; g_mv_scroll[5].off = 0; fhx_ui_sound(1); }
                 break;
             }
+            case R_AFTER: case R_HIT: {
+                bool chain = tool_copy_has(m.id, "chain"), react = tool_copy_has(m.id, "react"), after = r.kind == R_AFTER;
+                const THero *sh = tool_hero_of(tool_copy_src(m.id)->id); std::string sn = sh ? sh->name : "The other hero";
+                shown = after ? (chain ? h.name + "'s own follow-ups" : sn + "'s follow-ups") : react ? "Also " + sn + "'s reactions" : h.name + "'s reactions";
+                if (w_option(dl, x, y, w, r.label.c_str(), shown.c_str(), true, 720.0f / 1255.0f, &f)) tool_copy_option(h, m0, after ? !chain : chain, after ? react : !react);
+                break;
+            }
+            case R_VOICE: {
+                int v = tool_voice(m.id);
+                d = w_option(dl, x, y, w, r.label.c_str(), k_voices[v], true, 720.0f / 1255.0f, &f);
+                if (d) { v = (v + d + 4) % 4; tool_write_edit(r.key, k_voice_words[v], "voice " + m.id + " " + k_voice_words[v] + " ; " + h.name + ": " + m0.name, h.name); }
+                break;
+            }
+            case R_BUTTON: {
+                int nb = 0; std::string bp = "add|" + m.id + "|", first;
+                for (auto &kv : g_tedit) if (!kv.first.compare(0, bp.size(), bp)) { nb++; auto wd = tool_words(kv.second); if (wd.size() > 1) first = tool_btn_name(wd[1]); }
+                shown = nb == 0 ? "None" : nb == 1 ? first : std::to_string(nb) + " buttons";
+                w_option(dl, x, y, w, r.label.c_str(), shown.c_str(), false, 720.0f / 1255.0f, &f);
+                bool click = ImGui::IsMouseClicked(0) && ImGui::IsMouseHoveringRect(P(x, y), P(x + w, y + 48));
+                if (f && (g_enter || click)) { g_mb_when = -1; g_mb_move = m.id; g_mv_level = 8; g_mv_focus[8].cur = 0; g_mv_scroll[8].off = 0; fhx_ui_sound(1); }
+                break;
+            }
             case R_REPL:
             case R_ANIM: {
                 bool whole = r.kind == R_REPL;
-                std::string a = tool_copy_of(m, whole ? "repl" : "anim");
+                std::string a = whole && copy ? tool_label(tool_copy_src(m.id)->id) : tool_copy_of(whole ? m0 : m, whole ? "repl" : "anim");
                 shown = a.empty() ? "Its own" : a;
                 w_option(dl, x, y, w, r.label.c_str(), shown.c_str(), false, 720.0f / 1255.0f, &f);
                 bool click = ImGui::IsMouseClicked(0) && ImGui::IsMouseHoveringRect(P(x, y), P(x + w, y + 48));
@@ -1435,10 +1525,11 @@ static void draw_tool_moves(void) {
         auto attack_reset = [&]() {
             std::vector<std::string> keys;
             std::string pre = "move|" + m.id + "|", xpre = "xlink|" + m.id + "|", apre = "ability|" + m.ab + "|";
-            std::vector<std::string> anims = { "anim|" + m.id, "repl|" + m.id };   // its copies: it, its twin, recoveries
-            const TMove *t2 = tool_oos_twin(h, m);
-            if (t2) { anims.push_back("anim|" + t2->id); anims.push_back("repl|" + t2->id); }
-            for (const TMove *b : { &m, t2 }) if (b) for (const char *sfx : k_rec_sfx) { const TMove *rr = tool_recovery(h, *b, sfx); if (rr) anims.push_back("anim|" + rr->id); }
+            std::vector<std::string> anims = { "anim|" + m.id, tool_row_key(h, m0.id), "voice|" + m.id };   // its copies: it, its twin, recoveries
+            const TMove *t2 = tool_oos_twin(hl, m0);
+            for (const TMove *d : { &m0, t2 }) if (d) { std::string c = tool_edit(tool_row_key(h, d->id)); if (tool_is_copy(c)) for (auto &k : tool_copy_keys(c)) keys.push_back(k); }
+            if (t2) { anims.push_back("anim|" + t2->id); anims.push_back(tool_row_key(h, t2->id)); }
+            for (const TMove *b : { &m, t2 }) if (b) for (const char *sfx : k_rec_sfx) { const TMove *rr = tool_recovery(hl, *b, sfx); if (rr) anims.push_back("anim|" + rr->id); }
             for (auto &kv : g_tedit) {
                 bool mine = !kv.first.compare(0, pre.size(), pre) || !kv.first.compare(0, xpre.size(), xpre) || (!m.ab.empty() && !kv.first.compare(0, apre.size(), apre));
                 for (auto &ak : anims) if (kv.first == ak) mine = true;
@@ -1553,7 +1644,7 @@ static void draw_tool_arcade(void) {
 // internal name; [all] when it has none); every change is the fh_gear command OfflineTool's Live mode sends.
 struct GHero { std::string name, internal, label; };     // name "all" = the [all] section (every hero's defaults)
 static std::vector<GHero> g_gh;
-static int g_gear_level, g_gear_hero = -1, g_gear_piece;   // levels: 0 heroes, 1 a hero, 2 its pieces, 3 one piece
+static int g_gear_level, g_gear_hero = -1, g_gear_piece, g_gear_no = 1;   // levels: 0 heroes, 1 a hero, 2 its pieces, 3 one piece (no: which one of that part)
 static Focus g_gear_focus[4];
 static Scroll g_gear_scroll;
 static void gear_load_list(void) {
@@ -1663,7 +1754,12 @@ static void draw_tool_gear(void) {
             return s;
         };
         auto set = [&](const std::string &piece, const char *key, const std::string &val) {
-            if (!val.empty() && val != "-") { gear_cmd(h, piece + " " + key + " " + val); return; }
+            if (!val.empty() && val != "-") {
+                std::string c = piece;                          // helm.2 in gear.ini is "helm 2" for the command
+                std::replace(c.begin(), c.end(), '.', ' ');
+                gear_cmd(h, c + " " + key + " " + val);
+                return;
+            }
             std::string k = piece + "." + key;                  // back to the hero's settings: the key goes, then a rebuild
             WritePrivateProfileStringA(h.name.c_str(), k.c_str(), nullptr, gp);
             if (h.internal != h.name) WritePrivateProfileStringA(h.internal.c_str(), k.c_str(), nullptr, gp);
@@ -1684,6 +1780,13 @@ static void draw_tool_gear(void) {
         };
         const float x = OX, w = OW, rh = ORH;              // the game's Options page layout
         static const char *const keys[] = { "rarity", "level", "gearlevel", "overcraft", "look", "perks" };
+        auto count = [&](const char *part) {                   // how many of a part the hero gets (1-30)
+            bool fa2;
+            std::string v = gear_get(h, (std::string(part) + ".pieces").c_str(), &fa2);
+            if (v.empty()) v = gear_get(h, "pieces", &fa2);
+            int c = !_stricmp(v.c_str(), "max") ? 30 : atoi(v.c_str());
+            return c < 1 ? 1 : c > 30 ? 30 : c;
+        };
         if (g_gear_level == 2) {
             text(dl, F_LIST, P(117, 228), txt(0.85f), "SINGLE PIECES");
             for (int i = 0; i < 6; i++) {
@@ -1692,16 +1795,24 @@ static void draw_tool_gear(void) {
                 bool f2 = false;
                 w_option(dl, x, OY + rh * i, w, pnames[i], sum.empty() ? "as the hero's settings" : sum.c_str(), false, 720.0f / 1255.0f, &f2);
                 bool click = ImGui::IsMouseClicked(0) && ImGui::IsMouseHoveringRect(P(x, OY + rh * i), P(x + w, OY + rh * i + 48));
-                if (f2 && (g_enter || click)) { g_gear_piece = i; g_gear_level = 3; g_gear_focus[3].cur = 0; fhx_ui_sound(1); }
+                if (f2 && (g_enter || click)) { g_gear_piece = i; g_gear_no = 1; g_gear_level = 3; g_gear_focus[3].cur = 0; fhx_ui_sound(1); }
                 if (f2) {
                     std::string r = report(pieces[i]);
                     dbuf = "Only what should differ from the hero's settings. Enter to change.   Now: " + (r.empty() ? std::string("no generated gear yet") : r);
                     desc = dbuf.c_str();
                 }
             }
+            bool f2, fa2;
+            std::string v2 = gear_get(h, "pieces", &fa2);
+            std::string nv2 = w_choice_row(dl, x, OY + rh * 6, w, "Pieces of each part", v2.empty() ? "1" : v2, fa2, num_opts(1, 30, false), &f2);
+            if (!nv2.empty()) gear_cmd(h, "pieces " + nv2);
+            if (f2) desc = "More than one helm, chest ... to choose from on the gear screen, each with its own look and perks. Fewer from the next start.";
         } else {
-            const char *pc = pieces[g_gear_piece];
-            std::string sub = std::string(pnames[g_gear_piece]) + " (empty = the hero's settings)";
+            const int many = count(pieces[g_gear_piece]);
+            if (g_gear_no > many) g_gear_no = many;
+            const std::string pcs = std::string(pieces[g_gear_piece]) + (g_gear_no > 1 ? "." + std::to_string(g_gear_no) : "");
+            const char *pc = pcs.c_str();
+            std::string sub = std::string(pnames[g_gear_piece]) + (g_gear_no > 1 ? " no. " + std::to_string(g_gear_no) : "") + " (empty = the hero's settings)";
             text(dl, F_LIST, P(117, 228), txt(0.85f), upper(sub.c_str()).c_str());
             struct PR { const char *key, *label, *help; std::vector<std::string> opts; };
             std::vector<PR> prs = {
@@ -1715,10 +1826,25 @@ static void draw_tool_gear(void) {
             for (auto &o : num_opts(0, 4, true)) prs[3].opts.push_back(o);
             float y = OY;
             bool f2;
+            {
+                std::string v2 = own(std::string(pieces[g_gear_piece]) + ".pieces");
+                std::vector<std::string> o = num_opts(1, 30, false);
+                o.insert(o.begin(), "-");
+                std::string nv2 = w_choice_row(dl, x, y, w, "How many", v2.empty() ? "-" : v2, false, o, &f2);
+                if (!nv2.empty()) set(pieces[g_gear_piece], "pieces", nv2);
+                if (f2) { dbuf = "How many of this part you can choose from on the gear screen (now " + std::to_string(many) + "). - = the hero's setting. Fewer from the next start."; desc = dbuf.c_str(); }
+                y += rh;
+                if (many > 1) {                                // the rows below are for this one
+                    nv2 = w_choice_row(dl, x, y, w, "Change number", std::to_string(g_gear_no), false, num_opts(1, many, false), &f2);
+                    if (!nv2.empty()) g_gear_no = atoi(nv2.c_str());
+                    if (f2) desc = "Which one of them the rows below are for.";
+                    y += rh;
+                }
+            }
             for (auto &r : prs) {
                 std::string v2 = own(std::string(pc) + "." + r.key);
                 std::string nv2 = w_choice_row(dl, x, y, w, r.label, v2.empty() ? "-" : v2, false, r.opts, &f2);
-                if (!nv2.empty()) set(pc, r.key, nv2);
+                if (!nv2.empty()) set(pcs, r.key, nv2);
                 if (f2) desc = r.help;
                 y += rh;
             }
@@ -1738,8 +1864,10 @@ static void draw_tool_gear(void) {
         if (g_tf_hit == 2) {                           // the piece keys out of the hero's section, then one rebuild
             for (int pi = 0; pi < 6; pi++) {
                 if (g_gear_level == 3 && pi != g_gear_piece) continue;
-                for (const char *k : keys) {
-                    std::string kk = std::string(pieces[pi]) + "." + k;
+                for (int no = g_gear_level == 3 ? g_gear_no : 1; no <= (g_gear_level == 3 ? g_gear_no : 30); no++) for (int ki = 0; ki < (no > 1 ? 6 : 7); ki++) {
+                    const char *k = ki < 6 ? keys[ki] : "pieces";
+                    std::string kk = std::string(pieces[pi]) + (no > 1 ? "." + std::to_string(no) : "") + "." + k;
+                    if (own(kk).empty()) continue;
                     WritePrivateProfileStringA(h.name.c_str(), kk.c_str(), nullptr, gp);
                     if (h.internal != h.name) WritePrivateProfileStringA(h.internal.c_str(), kk.c_str(), nullptr, gp);
                 }

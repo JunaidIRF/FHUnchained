@@ -13,19 +13,26 @@
  * Restored before the game destroys the dst or a template node (hook_MvDtor), so it only ever frees its own objects.
  * Shared, read only: the template's BranchingEvents (+0x20) and EarlyOutBits (+0x60). The condition (+0x38) is copied
  * and bound to dst (see mvl_clone_cond). The target handle (+0x48) gets one more reference (+0x8) while the clone
- * lives. LAN: the host's lines go to the clients (FHU1|MOVELINK, in parts; the clients sort them). */
+ * lives. LAN: the host's lines go to the clients (FHU1|MOVELINK, in parts; the clients sort them).
+ *
+ * `add <move> <target move> <button> [start end]` (2027-01-01): a follow-up of our own instead of a copied one. In <move> (a
+ * dodge, an attack's recovery, standing ...) the button starts <target>, any move of any hero or a private copy (movecopy.c).
+ * The link is made from nothing but a button (an ActorInputStateDecisionCondition with one field set, mvl_button) and comes
+ * before the move's own links: on a button the move already uses, the added one wins. Kept as a line with k = -1 - button and
+ * the target as its template. The target's hero is loaded when he isn't in the match. */
 #include "fhswitch.h"
 
 #define MV_XLINKS 256         /* lines; LAN: parts of 24 (FHU1|MOVELINK|hash|part|parts|...) */
 #define MV_XINST  512         /* nodes with added links */
-#define MV_XPER   8           /* added links on one node */
+#define MV_XPER   12          /* added links on one node */
 #define MV_XCOND  96          /* condition copies on one node (each clone at most 12) */
-struct mv_xlink { uint64_t dst, tmpl; int k, force, start, end; };
+struct mv_xlink { uint64_t dst, tmpl; int k, force, start, end; };     /* k < 0: an added button, tmpl = the target */
 struct mv_xinst {
     uint8_t *node; uint64_t dst; int seen;
     uint8_t **oldarr, **newarr; uint32_t oldraw;             /* newarr NULL = nothing could be cloned (array untouched) */
     int nw; struct mv_xlink w[MV_XPER]; uint8_t *tn[MV_XPER];  /* the lines it was installed from (a change = reinstall) */
     float pct;                                               /* the move's speed then (a change = reinstall) */
+    int first;                                               /* how many of the clones are added buttons: they come first */
     int nc; uint8_t *clone[MV_XPER], *timing[MV_XPER], *th[MV_XPER];
     uint8_t *ctn[MV_XPER]; int ck[MV_XPER];                  /* each clone's template node and link number */
     uint8_t *old78, *new78; uint32_t oldraw80;               /* the per-link early-out masks (see mvl_install) */
@@ -62,11 +69,40 @@ static int mvl_own_list(struct mv_xlink *out) {
     for (int i = 0; i < g_mvl_mod_n; i++) mvl_put(out, &n, &g_mvl_mod[i]);
     return n;
 }
+/* the buttons of an "add" line: fields of ActorInputStateDecisionCondition (FUN_1414190f4 reads them), as the game's own chains have
+ * them (a heavy on the left: HeavyAttackStance = 2 and nothing else; the press is kept a moment for it). not = the other way
+ * round (any light = not "no light"). Never change the order: the number is in the lines sent over the LAN */
+static const struct { const char *name; uint8_t off, val, not_; } g_mvl_buttons[] = {
+    { "light",   0x18, 1, 1 }, { "heavy",   0x28, 1, 1 }, { "guardbreak", 0x40, 1, 0 }, { "zone",    0x3C, 1, 0 }, { "dodge",   0x50, 1, 0 }, { "feint", 0x94, 2, 0 },
+    { "light_l", 0x18, 2, 0 }, { "light_r", 0x18, 3, 0 }, { "light_t",    0x18, 4, 0 }, { "heavy_l", 0x28, 2, 0 }, { "heavy_r", 0x28, 3, 0 }, { "heavy_t", 0x28, 4, 0 },
+    { "block",   0x60, 1, 0 }, { "emote",   0x7C, 5, 0 }, { "sprint",     0x58, 1, 0 }, { "none",    0,    0, 0 } };
+#define MVL_BUTTONS (int)(sizeof(g_mvl_buttons) / sizeof(g_mvl_buttons[0]))
+#define MV_VT_INPUTCOND 0x033D1F40
+/* "add <move hex> <target hex> <button> [start end]": 1 ok, 0 another line, -1 bad */
+static int mvl_add_parse(const char *s, struct mv_xlink *x) {
+    char kw[8], a[24], b[24], c[16], e1[16] = "", e2[16] = "", *e;
+    while (*s == ' ' || *s == '\t') s++;
+    if (_strnicmp(s, "add", 3) || (s[3] != ' ' && s[3] != '\t')) return 0;
+    int n = sscanf(s, "%7s %23s %23s %15s %15s %15s", kw, a, b, c, e1, e2), i = 0;
+    if (n != 4 && n != 6) return -1;
+    memset(x, 0, sizeof(*x));
+    x->dst = _strtoui64(a, &e, 16); if (*e || !x->dst) return -1;
+    x->tmpl = _strtoui64(b, &e, 16); if (*e || !x->tmpl) return -1;
+    while (i < MVL_BUTTONS && _stricmp(c, g_mvl_buttons[i].name)) i++;
+    if (i == MVL_BUTTONS) return -1;
+    x->k = -1 - i; x->start = 0; x->end = 9999;
+    if (n == 6) {
+        x->start = (int)strtol(e1, &e, 10); if (*e) return -1;
+        x->end = (int)strtol(e2, &e, 10); if (*e || x->end < x->start || x->start < 0) return -1;
+    }
+    return 1;
+}
 /* "link <dst hex> <template hex> <k> [force|keep] [start end]": 1 ok, 0 not a link line, -1 bad */
 static int mv_link_parse(const char *s, struct mv_xlink *x) {
     char kw[16], a[24], b[24], c[16], f[16] = "", e1[16] = "", e2[16] = "";
     char *e;
     while (*s == ' ' || *s == '\t') s++;
+    if (!_strnicmp(s, "add", 3)) return mvl_add_parse(s, x);
     if (_strnicmp(s, "link", 4) || (s[4] != ' ' && s[4] != '\t')) return 0;
     int n = sscanf(s, "%15s %23s %23s %15s %15s %15s %15s", kw, a, b, c, f, e1, e2);
     if (n < 4) return -1;
@@ -194,6 +230,14 @@ static void mvl_restore_at(int i) {
             *(volatile uint32_t *)(a->node + 0x80) = a->oldraw80;
             MemoryBarrier();
             *(uint8_t *volatile *)(a->node + 0x78) = a->old78;
+        } else {                                        /* no masks when ours came: has the game made them since, for ours as well? The own ones come back to their places */
+            uint32_t own = a->oldraw & 0x3FFF, all = own + (uint32_t)a->nc, raw80 = *(volatile uint32_t *)(a->node + 0x80);
+            uint8_t *m = *(uint8_t **)(a->node + 0x78);
+            if ((raw80 & 0x3FFF) == all && mv_ptr_ok(m) && rd_ok(m, (size_t)all * 0x48)) {
+                memmove(m, m + (size_t)a->first * 0x48, (size_t)own * 0x48);
+                MemoryBarrier();
+                *(volatile uint32_t *)(a->node + 0x80) = (raw80 & ~0x3FFFu) | own;
+            }
         }
     }
     mvl_free_later(a->new78, NULL, NULL);
@@ -226,11 +270,53 @@ static float mvl_speed_of(uint64_t id) {
         if (e->field == f_speed && e->val >= 25.0f && e->val <= 400.0f) return e->val;
     return 100.0f;
 }
+/* A move without an end (standing, holding, walking) has links without a timing. The game sets a loaded move up again when more gets loaded in a match, and
+ * every time it takes the timings away there, with its own allocator: for ours that crashed both PCs of a LAN match (2027-01-01). So ours get none either */
+static int mvl_timed(uint8_t *n) { return ((uint8_t (*)(uint8_t *))(g_game_base + 0x012060BC))(n); }
+/* one added button on node n into a (g_mvl_lock held): a link of the game (of n itself, else of the target) gives the object, the rest is ours */
+static uint8_t **mvl_orig(uint8_t *n, uint32_t *cnt);
+static int mvl_custom_one(struct mv_xinst *a, uint8_t *n, uint8_t *tn, const struct mv_xlink *w) {
+    static uint8_t *b_vt, *t_vt;                        /* the game's classes, from the first link seen */
+    int i = -1 - w->k;
+    if (i >= MVL_BUTTONS || a->ncond >= MV_XCOND) return 0;
+    for (int s = 0; s < 2 && !b_vt; s++) {
+        uint32_t c; uint8_t **l = mvl_orig(s ? tn : n, &c);
+        for (uint32_t k = 0; k < c && k < 64 && mv_ptr_ok(l) && rd_ok(l + k, 8); k++) {
+            if (!mv_class_is(l[k], MV_HDR_BRANCHING) || !rd_ok(l[k], 0x98)) continue;
+            uint8_t *t = *(uint8_t **)(l[k] + 0x80);
+            if (!mv_class_is(t, MV_HDR_BR_TIMING)) continue;
+            t_vt = *(uint8_t **)t; b_vt = *(uint8_t **)l[k]; break;
+        }
+    }
+    if (!b_vt) return 0;
+    HANDLE hp = GetProcessHeap();
+    uint8_t *b = HeapAlloc(hp, HEAP_ZERO_MEMORY, 0xA0), *t = HeapAlloc(hp, HEAP_ZERO_MEMORY, 0x40), *c = HeapAlloc(hp, HEAP_ZERO_MEMORY, 0xD0);
+    uint8_t *h = ((uint8_t *(*)(void *, uint8_t *))(g_game_base + 0x0076C6E8))(g_game_base + MV_RVA_HMGR, tn);     /* counted up */
+    if (!b || !t || !c || !mva_handle_ok(h)) { if (b) HeapFree(hp, 0, b); if (t) HeapFree(hp, 0, t); if (c) HeapFree(hp, 0, c); return 0; }
+    *(uint8_t **)t = t_vt;
+    *(int32_t *)(t + 8) = 2; *(int32_t *)(t + 0xC) = w->start; *(int32_t *)(t + 0x10) = w->end;      /* +0x20 = 0: at once when it is pressed in the window */
+    *(uint8_t **)(t + 0x18) = n;
+    *(uint8_t **)b = b_vt;
+    *(uint8_t **)(b + 0x48) = h; *(uint8_t **)(b + 0x50) = tn;
+    *(uint8_t **)(b + 0x58) = n; *(uint8_t **)(b + 0x88) = n; *(uint8_t **)(b + 0x80) = mvl_timed(n) ? t : NULL;
+    if (g_mvl_buttons[i].off) {
+        *(uint8_t **)c = g_game_base + MV_VT_INPUTCOND;
+        c[0xC] = g_mvl_buttons[i].not_;
+        *(uint8_t **)(c + 0x10) = n + 0x58;
+        *(uint32_t *)(c + g_mvl_buttons[i].off) = g_mvl_buttons[i].val;
+        *(uint8_t **)(b + 0x38) = c;
+    }
+    a->cond[a->ncond++] = c;
+    a->clone[a->nc] = b; a->timing[a->nc] = t; a->th[a->nc] = h; a->ctn[a->nc] = tn; a->ck[a->nc] = w->k; a->nc++;
+    a->first++;
+    return 1;
+}
 /* one clone of w on node n into a (g_mvl_lock held); 1 = done, 0 = skipped (nothing of it left behind). A copied
  * window (no own window in the line) is scaled by the move's speed like the game's own windows (speed code: frame
  * values x 100 / speed); a window given in the line stays as typed (like the Timings panel's explicit edits). */
 static uint8_t **mvl_orig(uint8_t *n, uint32_t *cnt);
 static int mvl_clone_one(struct mv_xinst *a, uint8_t *n, uint8_t *tn, const struct mv_xlink *w) {
+    if (w->k < 0) return mvl_custom_one(a, n, tn, w);
     uint32_t tcnt;
     uint8_t **tarr = mvl_orig(tn, &tcnt);               /* k = the template's own link k */
     if ((uint32_t)w->k >= tcnt || !mv_ptr_ok(tarr) || !rd_ok(tarr, tcnt * 8)) return 0;
@@ -271,7 +357,7 @@ static int mvl_clone_one(struct mv_xinst *a, uint8_t *n, uint8_t *tn, const stru
         }
         *(int32_t *)(timing + 0x10) = cut;
     }
-    *(uint8_t **)(clone + 0x80) = timing;
+    *(uint8_t **)(clone + 0x80) = mvl_timed(n) ? timing : NULL;
     *(uint8_t **)(clone + 0x58) = n;
     *(uint8_t **)(clone + 0x88) = n;
     if (w->force) clone[0x78] = 1;
@@ -304,14 +390,17 @@ static int mvl_install(uint8_t *n, uint64_t id, int nw, const struct mv_xlink *W
     a->node = n; a->dst = id; a->seen = 1; a->oldarr = arr; a->oldraw = raw; a->pct = pct;
     a->nw = nw; memcpy(a->w, W, sizeof(W[0]) * nw); memcpy(a->tn, T, sizeof(T[0]) * nw);
     g_mvl_inst_n++;                                     /* recorded even if nothing can be cloned: no retry every pass */
-    for (int j = 0; j < nw; j++) mvl_clone_one(a, n, T[j], &W[j]);
+    for (int q = 0; q < 2; q++) for (int j = 0; j < nw; j++) if ((W[j].k < 0) == !q) mvl_clone_one(a, n, T[j], &W[j]);      /* buttons, then copied links */
     if (!a->nc) return 0;
     uint8_t **na = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, (cnt + a->nc) * 8 + 8);
     if (!na) { a->newarr = NULL; for (int k = 0; k < a->nc; k++) if (a->th[k]) mva_release(a->th[k]); a->nc = 0; return 0; }   /* (blocks leak: never seen by the game) */
     /* our clones AFTER the game's links. Tried first (2026-12-11 11:05): then no added feint worked at all, not even
      * on a block, so the game keeps something per link index; the own links must keep their places. */
-    if (cnt) memcpy(na, arr, cnt * 8);
-    memcpy(na + cnt, a->clone, a->nc * 8);
+    /* (Added buttons, 2027-01-01: before the game's links, with the masks below moved along; the first link that passes is taken.) */
+    uint32_t fst = (uint32_t)a->first;
+    memcpy(na, a->clone, fst * 8);
+    if (cnt) memcpy(na + fst, arr, cnt * 8);
+    memcpy(na + fst + cnt, a->clone + fst, (a->nc - fst) * 8);
     /* Per-link early-out masks: node +0x78 = array of 0x48-byte entries (4 pairs of u64 masks + 1 u64), one per
      * link, count in the low 14 bits of +0x80, built at load. The game's per-frame link walk (FUN_1412063d4) reads
      * entry k for link k and skips the link unless the agent's state bits meet each mask pair (a fast path takes
@@ -324,9 +413,10 @@ static int mvl_install(uint8_t *n, uint64_t id, int nw, const struct mv_xlink *W
     if (c80 && c80 == cnt && (raw80 & 0xFFFC000) && mv_ptr_ok(a78) && rd_ok(a78, (size_t)c80 * 0x48)) {
         uint8_t *n78 = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, (size_t)(cnt + a->nc) * 0x48 + 8);
         if (n78) {
-            memcpy(n78, a78, (size_t)cnt * 0x48);
+            memcpy(n78 + (size_t)fst * 0x48, a78, (size_t)cnt * 0x48);
             for (int j = 0; j < a->nc; j++) {
-                uint8_t *e = n78 + (size_t)(cnt + j) * 0x48, *tn = a->ctn[j];
+                uint8_t *e = n78 + (size_t)((uint32_t)j < fst ? j : cnt + j) * 0x48, *tn = a->ctn[j];
+                if (a->ck[j] < 0) { memset(e, 0xFF, 0x40); continue; }
                 uint32_t town; uint8_t **tarr = mvl_orig(tn, &town);
                 uint32_t tc80 = *(uint32_t *)(tn + 0x80) & 0x3FFF;
                 uint8_t *t78 = *(uint8_t **)(tn + 0x78);
@@ -349,6 +439,11 @@ static int mvl_install(uint8_t *n, uint64_t id, int nw, const struct mv_xlink *W
     return a->nc;
 }
 
+static uint64_t mvc_set_of(uint64_t move);
+static int mvc_gate_src(uint64_t src, uint64_t *set);
+static int mvc_move_here(uint64_t move);           /* movecopy.c: its hero is in the match, not only loaded for a move of his */
+static uint64_t g_mvl_uses[MV_XLINKS]; static int g_mvl_uses_n;     /* copies that added buttons of this match go to */
+static int mvk_uses(uint64_t id) { for (int i = 0; i < g_mvl_uses_n; i++) if (g_mvl_uses[i] == id) return 1; return 0; }
 struct mvl_ix { uint64_t id; int j; };
 static int mvl_ix_cmp(const void *a, const void *b) {
     const struct mvl_ix *x = a, *y = b;
@@ -374,35 +469,43 @@ static void mv_link_pass(void) {
     int same = nw == g_mvl_cur_n && !memcmp(want, g_mvl_cur, sizeof(want[0]) * nw);
     if (!same && mv_lan_active() && mods_in_match()) { nw = g_mvl_cur_n; memcpy(want, g_mvl_cur, sizeof(want[0]) * nw); }
     memcpy(g_mvl_cur, want, sizeof(want[0]) * nw); g_mvl_cur_n = nw;
+    if (!nw) g_mvl_uses_n = 0;
     if (!nw && !g_mvl_inst_n) return;
     int changed = 0;
+    static uint64_t gs[MV_XLINKS]; static uint8_t gk[MV_XLINKS];
+    for (int j = 0; j < nw; j++) gk[j] = (uint8_t)mvc_gate_src(want[j].tmpl, &gs[j]);
     AcquireSRWLockShared(&g_mv_set_lock);
     AcquireSRWLockExclusive(&g_mvl_lock);
     /* the lines by dst and by template (id, then line order), so each loaded node needs one binary search */
     static struct mvl_ix bydst[MV_XLINKS], bytm[MV_XLINKS];
-    uint8_t *tnode[MV_XLINKS];
+    uint8_t *tnode[MV_XLINKS]; uint8_t here[MV_XLINKS] = { 0 };
     for (int j = 0; j < nw; j++) { bydst[j].id = want[j].dst; bydst[j].j = j; bytm[j].id = want[j].tmpl; bytm[j].j = j; tnode[j] = NULL; }
     qsort(bydst, nw, sizeof(bydst[0]), mvl_ix_cmp);
     qsort(bytm, nw, sizeof(bytm[0]), mvl_ix_cmp);
     if (nw)
-        for (unsigned h = 0; h < MV_SET; h++) {         /* templates: the first loaded copy (NULL: not loaded, the line waits) */
-            uint8_t *n = g_mv_nodes[h];
+        for (unsigned h = 0; h < g_mvs_n; h++) {         /* templates: the first loaded copy (NULL: not loaded, the line waits) */
+            uint8_t *n = g_mv_nodes[g_mvs[h]];
             if (!n || n == MV_TOMB || *(uint8_t **)n != g_game_base + MV_RVA_NODE_VT) continue;
             uint64_t id = *(uint64_t *)(n + 0x18);
-            for (int f = mvl_ix_find(bytm, nw, id); f >= 0 && f < nw && bytm[f].id == id; f++) if (!tnode[bytm[f].j]) tnode[bytm[f].j] = n;
+            if ((mvl_ix_find(bytm, nw, id) >= 0 || mvl_ix_find(bydst, nw, id) >= 0) && !mv_ready(n)) { g_mv_dirty = 1; continue; }      /* still being set up: next pass */
+            for (int f = mvl_ix_find(bytm, nw, id); f >= 0 && f < nw && bytm[f].id == id; f++)
+                if (!tnode[bytm[f].j] && (want[bytm[f].j].k >= 0 || mva_handle_ok(*(uint8_t **)(n + 0x318)))) tnode[bytm[f].j] = n;
+            for (int f = mvl_ix_find(bydst, nw, id); f >= 0 && f < nw && bydst[f].id == id; f++) here[bydst[f].j] = 1;
         }
+    int gt[MV_XLINKS] = { 0 };                     /* LAN: from when on (movegate.c) */
+    for (int j = 0; j < nw; j++) if (here[j] && gk[j]) gt[j] = mvg_want(mvc_set_of(want[j].dst) ^ (want[j].k < 0 ? 0 : MVG_LINKS), gs[j] ^ (want[j].k < 0 ? 0 : MVG_LINKS), tnode[j] && gk[j] == 1, 0);
     for (int i = 0; i < g_mvl_inst_n; i++) g_mvl_inst[i].seen = 0;
     if (nw)
-        for (unsigned h = 0; h < MV_SET; h++) {
-            uint8_t *n = g_mv_nodes[h];
+        for (unsigned h = 0; h < g_mvs_n; h++) {
+            uint8_t *n = g_mv_nodes[g_mvs[h]];
             if (!n || n == MV_TOMB || *(uint8_t **)n != g_game_base + MV_RVA_NODE_VT) continue;
             uint64_t id = *(uint64_t *)(n + 0x18);
             int f = mvl_ix_find(bydst, nw, id);
-            if (f < 0) continue;
+            if (f < 0 || !mv_ready(n)) continue;
             struct mv_xlink W[MV_XPER]; uint8_t *T[MV_XPER]; int c = 0;
             for (; f < nw && bydst[f].id == id && c < MV_XPER; f++) {
                 int j = bydst[f].j;
-                if (tnode[j]) { W[c] = want[j]; T[c] = want[j].tmpl == id ? n : tnode[j]; c++; }
+                if (tnode[j] && mvg_open_now(gt[j])) { W[c] = want[j]; T[c] = want[j].tmpl == id ? n : tnode[j]; c++; }
             }
             if (!c) continue;                           /* nothing for this node: its entry (if any) is restored below */
             float pct = mvl_speed_of(id);
@@ -420,6 +523,13 @@ static void mv_link_pass(void) {
     for (int i = 0; i < g_mvl_inst_n; i++) inst += g_mvl_inst[i].nc;
     ReleaseSRWLockExclusive(&g_mvl_lock);
     ReleaseSRWLockShared(&g_mv_set_lock);
+    uint64_t miss[MV_XLINKS]; int nm = 0, uses = 0;            /* an added button's move from a hero who isn't here: loaded; a private copy: made (movecopy.c) */
+    for (int j = 0; j < nw; j++) {
+        if (want[j].k >= 0 || !here[j] || !mvc_move_here(want[j].dst)) continue;
+        if (MVC_IS(want[j].tmpl)) g_mvl_uses[uses++] = want[j].tmpl; else if (!tnode[j]) miss[nm++] = want[j].tmpl;
+    }
+    if (uses != g_mvl_uses_n) { g_mvl_uses_n = uses; g_mv_dirty = 1; }
+    if (nm) mva_load_heroes(miss, nm);
     if (changed) conlog("~ moves: %d added link(s) wanted, %d installed (%d change(s))", nw, inst, changed);
 }
 
@@ -431,12 +541,15 @@ static void mv_link_list(void *console, uint64_t id) {
     if (!n) { ReleaseSRWLockShared(&g_mv_set_lock); console_print(console, "fh_move links: that move is not loaded"); return; }
     uint8_t **live = *(uint8_t ***)(n + 0x60), **arr;
     uint32_t all = *(uint32_t *)(n + 0x68) & 0x3FFF, cnt = mvl_own_links(n, &arr);
-    uint32_t added = all > cnt ? all - cnt : 0;         /* our clones: after the game's links in the live array */
+    uint32_t added = all > cnt ? all - cnt : 0, fst = 0;
+    AcquireSRWLockShared(&g_mvl_lock);
+    for (int i = 0; i < g_mvl_inst_n; i++) if (g_mvl_inst[i].node == n && g_mvl_inst[i].newarr) fst = (uint32_t)g_mvl_inst[i].first;
+    ReleaseSRWLockShared(&g_mvl_lock);
     snprintf(msg, sizeof(msg), "fh_move links %llx (%s): %u link(s) + %u added, length %d", (unsigned long long)id, mvdb_name(id), cnt, added, *(int32_t *)(n + 0x2F0));
     console_print(console, msg);
     for (uint32_t j = 0; j < cnt + added && j < 64; j++) {
         uint32_t k = j < cnt ? j : j - cnt;
-        uint8_t **src = j < cnt ? arr : live + cnt;
+        uint8_t **src = j < cnt ? arr : live + (k < fst ? 0 : cnt);      /* (added buttons come before the game's links, copied ones after) */
         if (!mv_ptr_ok(src) || !rd_ok(src + k, 8)) break;
         uint8_t *b = src[k];
         if (!mv_class_is(b, MV_HDR_BRANCHING)) continue;
@@ -498,7 +611,7 @@ static void moves_movelink_link_recv(const char *t, uint32_t ip) {
         p++;
         unsigned long long d, tm; int k, f, a, b, u = 0;
         if (sscanf(p, "%llx,%llx,%d,%d,%d,%d%n", &d, &tm, &k, &f, &a, &b, &u) < 6) break;
-        if (d && tm && k >= 0 && k < 64) { struct mv_xlink x = { d, tm, k, f ? 1 : 0, a, b }; mvl_put(got, &got_n, &x); }
+        if (d && tm && k >= -MVL_BUTTONS && k < 64) { struct mv_xlink x = { d, tm, k, f ? 1 : 0, a, b }; mvl_put(got, &got_n, &x); }
         p += u;
         while (*p && *p != '|') p++;
     }

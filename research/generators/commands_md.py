@@ -44,7 +44,7 @@ DEV = [('In a match (the host; what a mod does, by hand)', [
  ]), ('Looking inside', [
   ('fh_fxlog', '`1 \\| 2 \\| 0`', 'effects and sounds go to `fh_fx.txt`; 2 = also a picture of every parry'),
   ('fh_prop', '`probe [<n> \\| grid \\| side \\| step \\| line \\| walls <text>]`', 'what the fight\'s checks of the ground and the walls hit, into the log'),
-  ('fh_profile', '`[seconds]`', 'measures what costs time, into `fh_profile.txt`'),
+  ('fh_profile', '`[seconds] [ms]`', 'measures what costs time, into `fh_profile.txt`; with `ms` only in frames that took longer than that'),
   ('fh_matchwatch', '`1 \\| 0`', 'who changes the phase of the match, into the log'),
   ('fh_revengetest', '`[ms]`', 'the guard against the game\'s big match crash: how often it was needed'),
   ('fh_clothfix', '`1 \\| 0 \\| check`', 'the faster cloth physics (`fast_cloth` in offline.ini)'),

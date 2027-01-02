@@ -378,6 +378,23 @@ static void fi_info(uint8_t *f, fhu_player_info *o) {
  * host's PC may send one. Data (made by FUN_1417a80c0): +0 x y z, +0xC the fighter's number (fighter +0x10), +0x10 MatchCheatType_*, +0x14 a
  * value, +0x20 team. Main thread. */
 enum { FI_EV_TELEPORT = 7, FI_EV_SET_HEALTH = 10, FI_EV_KILL = 11, FI_EV_TIMER = 0x16, FI_EV_SET_STAMINA = 0x19 };
+/* An event of ours for every PC, done at the next 100 ms step as the game does it (FUN_140bf3034). With others in the match it gets lead ms more: a PC keeps only the last 0.4 s open, and an event
+ * for a step before that ends the match there (error 6-162 "Event received too late", 2027-01-02: one slow frame of the host was enough, in survival with bots still loading). */
+#define EV_LEAD 500
+#define SPIKE_KILL 7.0f                            /* the value of a death on spikes (props.c), which a kill does not use: it has to fit his flight, so without the lead */
+static int lan_others(void);                              /* botspawn.c */
+static int event_post(uint32_t lead, void *target, uint32_t type, void *data) {
+    void **w = *(void ***)(g_game_base + 0x04632538);
+    if (!lead || !lan_others()) return ((int (*)(void *, void *, uint32_t, void *))(g_game_base + 0x00BF3034))(w, target, type, data);
+    uint8_t *self = *w, *s = *(uint8_t **)self, *q = *(uint8_t **)(self + 0x40);      /* FUN_140bf131c with a later time */
+    if (*(int *)(s + 8) == -1 || *(int *)(s + 4) != -1 || !s[0x52] || s[0x53] || (*(uint32_t *)(q + 0x20) & 0x3fff) >= 0x3fe0) return -1;
+    uint32_t t = ((uint32_t)(*(int64_t *)(g_game_base + 0x4494758) / 1000 + lead) / 100 + 1) * 100;
+    uint32_t *e = ((uint32_t *(*)(void *, uint32_t, void *, uint32_t, void *))(g_game_base + 0x00C1C75C))(q, t, target, type, data);
+    if (!e) return -1;
+    if (*(void **)(self + 8)) ((void (*)(void *, uint32_t, uint16_t, uint32_t, void *, uint64_t, uint32_t))(g_game_base + 0x00B8C3CC))(*(void **)(self + 8), e[0], (uint16_t)e[1], e[3],
+        e[6] & 0xfffc000 ? *(void **)(e + 4) : NULL, e[6] & 0x3fff, e[2]);
+    return (int)e[0];
+}
 static int fi_match_event(uint8_t *f, int type, float value, const float *xyz) {
     uint8_t d[0x40];
     uint8_t *ses = *(uint8_t **)(g_game_base + 0x0436A5A0);
@@ -391,7 +408,7 @@ static int fi_match_event(uint8_t *f, int type, float value, const float *xyz) {
     }
     *(int *)(d + 0x10) = type;
     *(float *)(d + 0x14) = value;
-    int r = ((int (*)(void *, void *, uint32_t, void *))(g_game_base + 0x00BF3034))(*(void **)(g_game_base + 0x04632538), ses + 0x20 + 0xB90, 0x373d577b, d);
+    int r = event_post(type == FI_EV_KILL && value == SPIKE_KILL ? 0 : EV_LEAD, ses + 0x20 + 0xB90, 0x373d577b, d);
     if (r == -1) conlog("! fight: the game refused match event %d", type);
     return r != -1;
 }

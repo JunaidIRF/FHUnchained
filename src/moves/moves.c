@@ -45,7 +45,7 @@
 #define MV_RVA_STAM_VT   0x033D4958
 #define MV_RVA_PHASE_VT  0x033D4870
 
-enum { MVO_PROPS, MVO_ABIL, MVO_NODE, MVO_STAM, MVO_PHASES, MVO_SPEED, MVO_DODGE };
+enum { MVO_PROPS, MVO_ABIL, MVO_EFFECT, MVO_NODE, MVO_STAM, MVO_PHASES, MVO_SPEED, MVO_DODGE };      /* (from MVO_NODE on: values of the move, before: of its ability) */
 enum { MVT_F32, MVT_I32, MVT_U8 };
 struct mv_field { const char *name; uint8_t obj, type; uint16_t off; const char *help; };
 static const struct mv_field g_mv_fields[] = {
@@ -53,7 +53,7 @@ static const struct mv_field g_mv_fields[] = {
     { "speed",           MVO_SPEED, MVT_F32, 0,    "playback speed in %, 100 = normal" },
     { "damage",          MVO_PROPS, MVT_F32, 0x08, "health damage" },
     { "stamina_damage",  MVO_PROPS, MVT_F32, 0x0C, "stamina damage to the target" },
-    { "bleed",           MVO_PROPS, MVT_F32, 0x10, "bleed damage" },
+    { "bleed",           MVO_PROPS, MVT_F32, 0x10, "bleed damage (the game doesn't use it: see effect)" },
     { "knockback",       MVO_PROPS, MVT_F32, 0x14, "knockback multiplier" },
     { "knockback_block", MVO_PROPS, MVT_F32, 0x18, "knockback multiplier when blocked" },
     { "unblockable",     MVO_PROPS, MVT_U8,  0x20, "1 = unblockable" },
@@ -69,6 +69,7 @@ static const struct mv_field g_mv_fields[] = {
     { "hyper_armor",     MVO_PHASES, MVT_U8, 0x23, "1 = super armor in all of the move's defense phases" },
     { "undodgeable",     MVO_DODGE, MVT_U8, 0,    "1 = a dodge doesn't help against it (with the game's blue glow)" },
     { "length",          MVO_NODE,  MVT_I32, 0x2F0, "length in frames (30 per second): the move ends there (recovery)" },
+    { "effect",          MVO_EFFECT, MVT_U8, 0,    "what a hit leaves: 0 nothing, 1-4 and 6 bleed, 5 fire (fh_move effects)" },
 };
 #define MV_NFIELDS (int)(sizeof(g_mv_fields) / sizeof(g_mv_fields[0]))
 /* Link windows (2026-12-08): field codes MV_LINK_BASE + 2 * k + (0 start, 1 end) = "link<k>_start" / "link<k>_end",
@@ -149,6 +150,7 @@ static uint8_t *hook_MvClone(uint8_t *src, uint8_t *dst, uint32_t flags) { uint8
 static void mv_anim_node_dying(uint8_t *node);
 static void mvl_node_dying(uint8_t *node);
 static void mvr_node_dying(uint8_t *node);          /* movereplace.c */
+static void mvc_node_dying(uint8_t *node);          /* movecopy.c */
 static void mvr_install_hooks(uint8_t *base);
 static void md_node_dying(uint8_t *node);           /* movedodge.c: undodgeable attacks */
 static uint32_t md_own_cosmetics(uint8_t *node, uint8_t ***arr);
@@ -158,7 +160,8 @@ static void md_pass(void);
 static volatile LONG g_md_n;
 /* untrack first: it waits for a running pass (shared lock), so no copy can be installed on this node afterwards;
    then every copy on (or from) it is restored before the game's destructor releases +0x318 */
-static void hook_MvDtor(uint8_t *node) { mv_untrack(node); mvr_node_dying(node); mv_anim_node_dying(node); mvl_node_dying(node); md_node_dying(node); orig_MvDtor(node); }
+static void mv_not_ready(uint8_t *node);
+static void hook_MvDtor(uint8_t *node) { mv_untrack(node); mv_not_ready(node); mvc_node_dying(node); mvr_node_dying(node); mv_anim_node_dying(node); mvl_node_dying(node); md_node_dying(node); orig_MvDtor(node); }
 
 static void moves_install(uint8_t *base) {
     /* mov [rsp+0x18],rbx / push rbp */
@@ -243,7 +246,21 @@ static void mvr_load_commit(void);
 static int mvr_load_line(const char *s, const char *file, int ln, int *bad);
 static int mvr_pass(void);
 static int mvr_active(void);
+static void mvc_load_begin(void);                    /* movecopy.c */
+static void mvc_load_commit(void);
+static int mvc_load_line(const char *s, const char *file, int ln, int *bad);
+static void mvc_pass(const struct mv_edit *ew, int en);
+static int mvc_active(void);
+static void mvc_mod_clear_locked(void);
+static uint64_t mvc_src(uint64_t id);
+#define MVC_IS(id) (((id) >> 60) == 0xC)
 static void mvr_mod_clear_locked(void);
+static void mvg_tick(void);                          /* movegate.c */
+static int dl_waiting(void);                         /* features/dataload.c */
+static void mva_queue_tick(void);                    /* moveapi.c */
+static void mvg_begin(void);
+static void mvg_end(void);
+static void fx_tick(void);                           /* moveeffect.c */
 static void mv_load_files(void) {
     char dir[MAX_PATH], pat[MAX_PATH];
     offline_ini_path(dir);
@@ -255,6 +272,7 @@ static void mv_load_files(void) {
     mv_anim_load_begin();
     mv_link_load_begin();
     mvr_load_begin();
+    mvc_load_begin();
     int n = 0, files = 0, bad = 0, full = 0;
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(pat, &fd);
@@ -276,6 +294,7 @@ static void mv_load_files(void) {
                 uint64_t id; int fld; float v;
                 if (mv_anim_load_line(s, fd.cFileName, ln, &bad)) continue;    /* anim <dst> <src> */
                 if (mv_link_load_line(s, fd.cFileName, ln, &bad)) continue;    /* link <dst> <template> <k> ... */
+                if (mvc_load_line(s, fd.cFileName, ln, &bad)) continue;        /* copy, moveset, replace ... for */
                 if (mvr_load_line(s, fd.cFileName, ln, &bad)) continue;        /* replace <dst> <src> */
                 int r = mv_parse(s, &id, &fld, &v);
                 if (r < 0) { if (bad++ < 10) conlog("! moves: %s line %d not understood: %.80s", fd.cFileName, ln, s); }
@@ -293,6 +312,7 @@ static void mv_load_files(void) {
     mv_anim_load_commit();
     mv_link_load_commit();
     mvr_load_commit();
+    mvc_load_commit();
     g_mv_files = files; g_mv_bad_lines = bad;
     g_mv_dirty = 1;
     conlog("~ moves: %d edit(s) from %d file(s) in movesets%s", n, files, bad ? " (some lines not understood, see above)" : "");
@@ -580,6 +600,7 @@ static int mv_apply_speed(uint8_t *node, uint64_t id, float pct, int restore) {
 }
 
 /* one edit (or restore) on one loaded node; returns values changed */
+static int fx_apply(uint8_t *ab, uint64_t id, float val, int restore);      /* moveeffect.c */
 static int mv_apply_node(uint8_t *node, uint8_t *ab, uint64_t id, int field, float val, int restore) {
     if (!mv_is_link(field) && g_mv_fields[field].obj == MVO_SPEED) return mv_apply_speed(node, id, val, restore);
     if (mv_is_link(field)) {
@@ -588,6 +609,7 @@ static int mv_apply_node(uint8_t *node, uint8_t *ab, uint64_t id, int field, flo
     }
     const struct mv_field *F = &g_mv_fields[field];
     if (F->obj == MVO_DODGE) return md_apply(node, id, field, val, restore);
+    if (F->obj == MVO_EFFECT) return ab ? fx_apply(ab, id, val, restore) : 0;
     if (F->obj == MVO_PHASES) {
         uint8_t **arr = *(uint8_t ***)(node + 0x3E0);
         uint32_t cnt = *(uint32_t *)(node + 0x3E8) & 0x3FFF;
@@ -641,20 +663,39 @@ static int mv_lan_active(void) {
     return 0;
 }
 
+/* ---- the places in g_mv_nodes with a move that some line is about: looked up once for all parts of a pass, and only when moves were loaded or the lines
+ * changed. (All of the 65536 places for each part: 12 ms every two seconds with many changes, 2027-01-01) */
+static unsigned g_mvs[MV_SET], g_mvs_n;
+static void mvs_scan(const struct mv_edit *want, int nw, const struct mv_edit *gone, int ng);
+static void mvs_put(uint8_t *n) {                                   /* one that was made in this pass */
+    AcquireSRWLockShared(&g_mv_set_lock);
+    unsigned h = mv_hash(n);
+    for (unsigned k = 0; k < MV_SET && g_mv_nodes[h]; k++, h = (h + 1) & (MV_SET - 1)) if (g_mv_nodes[h] == n) { if (g_mvs_n < MV_SET) g_mvs[g_mvs_n++] = h; break; }
+    ReleaseSRWLockShared(&g_mv_set_lock);
+}
 static ULONGLONG g_mv_last_pass;
+static double g_mv_pass_ms, g_mv_pass_worst;          /* fh_move slow shows them */
 static volatile LONG g_mv_written, g_mv_hits;
 static int g_mv_waiting_logged;
+static void cache_check(const char *where);            /* features/flowcmd.c */
 static void moves_tick(void) {
     if (!orig_MvDtor) return;
     static int loaded;
     if (!loaded) { loaded = 1; mv_load_files(); }
     static LONG last_role = -1;                    /* joined / left a session: other list */
     if (g_link_role != last_role) { last_role = g_link_role; g_mv_dirty = 1; }
+    mvg_tick();
+    mva_queue_tick();
+    /* what was asked for is loaded: another pass. New moves ask for one themselves, but those of the guardian and the others are in memory already, only his animations come */
+    static int was;
+    int w = dl_waiting();
+    if (was && !w) g_mv_dirty = 1;
+    was = w;
     ULONGLONG now = GetTickCount64();
     /* a pass when something changed (moves loaded, edits changed), at most 4 per
      * second; with edits in effect also every 2 s (copies made since) */
     if (now - g_mv_last_pass < 250) return;
-    if (!g_mv_dirty && ((!g_mv_cur_n && !mv_anim_active() && !mvl_active() && !mvr_active() && !g_md_n) || now - g_mv_last_pass < 2000)) return;
+    if (!g_mv_dirty && ((!g_mv_cur_n && !mv_anim_active() && !mvl_active() && !mvr_active() && !mvc_active() && !g_md_n) || now - g_mv_last_pass < 2000)) return;
     /* LAN match running: every PC must keep the same moves until it ends */
     static struct mv_edit want[MV_MAX];
     int nw = mv_wanted(want);
@@ -678,11 +719,17 @@ static void moves_tick(void) {
     qsort(gone, ng, sizeof(gone[0]), mv_cmp);
     g_mv_dirty = 0;
     g_mv_last_pass = now;
+    LARGE_INTEGER q0, q1, qf; QueryPerformanceCounter(&q0);
     int changed = 0, hits = 0;
+    mvs_scan(want, nw, gone, ng);
+    mvg_begin();
+    cache_check("moves: begin");
+    mvc_pass(want, nw);                                /* new copies first: this pass writes their values */
+    cache_check("moves: copies");
     g_mv_pass_want = want; g_mv_pass_nw = nw;          /* speed: explicit length / link edits of a move win */
     AcquireSRWLockShared(&g_mv_set_lock);
-    for (unsigned h = 0; h < MV_SET && (nw || ng); h++) {
-        uint8_t *node = g_mv_nodes[h];
+    for (unsigned h = 0; h < g_mvs_n && (nw || ng); h++) {
+        uint8_t *node = g_mv_nodes[g_mvs[h]];
         if (!node || node == MV_TOMB || *(uint8_t **)node != g_game_base + MV_RVA_NODE_VT) continue;
         uint64_t nid = *(uint64_t *)(node + 0x18);
         uint8_t *ab = mv_ability(node);
@@ -706,10 +753,19 @@ static void moves_tick(void) {
     g_mv_cur_n = nw;
     g_mv_written += changed;
     g_mv_hits = hits;
-    mv_anim_pass();
-    mv_link_pass();
+    cache_check("moves: values");
+    mv_anim_pass(); cache_check("moves: animations");
+    mv_link_pass(); cache_check("moves: links");
     md_pass();
-    mvr_pass();
+    mvr_pass(); cache_check("moves: replaced");
+    mvg_end();
+    fx_tick();
+    QueryPerformanceCounter(&q1); QueryPerformanceFrequency(&qf);
+    double ms = (double)(q1.QuadPart - q0.QuadPart) * 1000 / qf.QuadPart;
+    static double worst; static int slow_n;
+    if (ms > worst) worst = ms;
+    if (ms > 10 && slow_n++ < 40) conlog("~ moves: this pass took %.1f ms", ms);      /* (making copies, loading heroes; the ones after that must be short) */
+    g_mv_pass_ms = ms; g_mv_pass_worst = worst;
     if (changed || ng) conlog("~ moves: %d edit(s) active, %d value(s) changed in memory, %d restored edit(s); %ld moves loaded",
                               nw, changed, ng, (long)g_mv_count);
 }
@@ -781,11 +837,80 @@ static void moves_link_recv(const char *t, uint32_t ip) {
     }
     have = 0;                                 /* collect the next copy fresh */
 }
+/* Is the move ready? It is tracked as soon as it is read from the file, but only then the loader binds its links to it (link +0x58 = the move), one after
+ * the other. A link of ours that was there too early would be taken for one of the game's. Ready = all its links are bound, and were 200 ms ago already (the loader is through with
+ * it). Main thread (the passes) */
+#define MV_RDY 8192
+static struct { uint8_t *volatile n; ULONGLONG at; } g_mv_rdy[MV_RDY];
+static unsigned g_mv_rdy_ms = 200;                 /* the unit tests set 0 */
+static int mv_bound(uint8_t *n) {
+    uint8_t *g = *(uint8_t *volatile *)(n + 0x28), **l = *(uint8_t **volatile *)(n + 0x60);
+    uint32_t c = *(volatile uint32_t *)(n + 0x68) & 0x3FFF;
+    if (!mv_ptr_ok(g) || *(volatile uint32_t *)(n + 0x20) != 5) return 0;
+    if (c && (c > 256 || !mv_ptr_ok(l) || !rd_ok(l, c * 8))) return 0;
+    for (uint32_t k = 0; k < c; k++) if (mv_ptr_ok(l[k]) && (!rd_ok(l[k], 0x60) || *(uint8_t *volatile *)(l[k] + 0x58) != n)) return 0;
+    return 1;
+}
+static void mv_not_ready(uint8_t *n) {              /* it goes away: another one can come to the same place */
+    unsigned h = mv_hash(n) & (MV_RDY - 1);
+    for (int i = 0; i < 16; i++, h = (h + 1) & (MV_RDY - 1)) if (g_mv_rdy[h].n == n) g_mv_rdy[h].n = NULL;
+}
+static int mv_ready(uint8_t *n) {
+    ULONGLONG now = GetTickCount64();
+    unsigned h = mv_hash(n) & (MV_RDY - 1);
+    if (!mv_bound(n)) return 0;
+    for (int i = 0; i < 16; i++, h = (h + 1) & (MV_RDY - 1)) if (g_mv_rdy[h].n == n) return now - g_mv_rdy[h].at >= g_mv_rdy_ms;
+    h = mv_hash(n) & (MV_RDY - 1);
+    for (int i = 0; i < 16; i++, h = (h + 1) & (MV_RDY - 1)) if (!g_mv_rdy[h].n) { g_mv_rdy[h].at = now; MemoryBarrier(); g_mv_rdy[h].n = n; return !g_mv_rdy_ms; }
+    h = mv_hash(n) & (MV_RDY - 1);                 /* full there: the first one has to wait once more */
+    g_mv_rdy[h].n = NULL; MemoryBarrier(); g_mv_rdy[h].at = now; MemoryBarrier(); g_mv_rdy[h].n = n;
+    return 0;
+}
+#include "movegate.c"                         /* LAN: another hero's moves from the same step on every PC */
 #include "moveanim.c"                         /* animation copies (anim <dst> <src>) */
+#include "moveeffect.c"                       /* bleed and fire (effect) */
 #include "moveapi.c"                          /* move names (movedb.json) and the mods' move functions */
 #include "movelink.c"                         /* added links (developer: fh_move link / unlink / links) */
 #include "movedodge.c"                         /* undodgeable attacks: the dodge tag and the blue glow */
 #include "movereplace.c"                      /* whole-move copies (replace <dst> <src>) */
+#include "movecopy.c"                         /* private copies of moves (copy <new id> <src>) */
+
+static uint32_t g_mvs_f[2048], g_mvs_was[2048];                     /* 65536 bits: an id that is in no line is (nearly always) not in here */
+static unsigned mvs_h(uint64_t id) { return (unsigned)((id * 0x9E3779B97F4A7C15ull) >> 48); }
+static void mvs_add(uint64_t id) { unsigned h = mvs_h(id); if (id) g_mvs_f[h >> 5] |= 1u << (h & 31); }
+static int mvs_has(uint64_t id) { unsigned h = mvs_h(id); return id && (MVC_IS(id) || (g_mvs_f[h >> 5] >> (h & 31) & 1)); }
+static void mvs_scan(const struct mv_edit *want, int nw, const struct mv_edit *gone, int ng) {
+    static int added = -1; static ULONGLONG at, when; static int was_ab;
+    int ab = 0;
+    memset(g_mvs_f, 0, sizeof(g_mvs_f));
+    for (int p = 0; p < 2; p++) for (int i = 0; i < (p ? ng : nw); i++) { const struct mv_edit *e = p ? &gone[i] : &want[i]; mvs_add(e->id); if (!mv_field_is_move(e->field)) ab = 1; }
+    AcquireSRWLockShared(&g_mv_lock);
+#define L(a, n, x, y) for (int i = 0; i < n; i++) { mvs_add(a[i].x); mvs_add(a[i].y); }
+    L(g_mvl_want, g_mvl_want_n, dst, tmpl) L(g_mvl_mod, g_mvl_mod_n, dst, tmpl) L(g_mvl_host, g_mvl_host_n, dst, tmpl) L(g_mvl_cur, g_mvl_cur_n, dst, tmpl)
+    L(g_mva_own, g_mva_own_n, dst, src) L(g_mva_mod, g_mva_mod_n, dst, src) L(g_mva_host, g_mva_host_n, dst, src) L(g_mva_cur, g_mva_cur_n, dst, src)
+    L(g_mvr_own, g_mvr_own_n, dst, src) L(g_mvr_mod, g_mvr_mod_n, dst, src) L(g_mvr_host, g_mvr_host_n, dst, src) L(g_mvr_cur, g_mvr_cur_n, dst, src) L(g_mvr_feat, g_mvr_feat_n, dst, src)
+    L(g_mvc_own, g_mvc_own_n, id, src) L(g_mvc_mod, g_mvc_mod_n, id, src) L(g_mvc_host, g_mvc_host_n, id, src) L(g_mvc_cur, g_mvc_cur_n, id, src)
+    L(g_mvc_own, g_mvc_own_n, own, own) L(g_mvc_mod, g_mvc_mod_n, own, own) L(g_mvc_host, g_mvc_host_n, own, own) L(g_mvc_cur, g_mvc_cur_n, own, own)
+#undef L
+    ReleaseSRWLockShared(&g_mv_lock);
+    ULONGLONG now = GetTickCount64();
+    AcquireSRWLockShared(&g_mv_set_lock);
+    int a = (int)g_mv_added;
+    if (a != added) when = now;                    /* (a move is in the list before it has its id: looked at again for some seconds) */
+    if (a != added || ab != was_ab || now - when < 6000 || now - at > 30000 || memcmp(g_mvs_f, g_mvs_was, sizeof(g_mvs_f))) {
+        added = a; at = now; was_ab = ab; memcpy(g_mvs_was, g_mvs_f, sizeof(g_mvs_f));
+        unsigned n = 0;
+        for (unsigned k = 0; k < MV_SET; k++) {
+            uint8_t *v = g_mv_nodes[k];
+            if (!v || v == MV_TOMB || *(uint8_t **)v != g_game_base + MV_RVA_NODE_VT) continue;
+            int hit = mvs_has(*(uint64_t *)(v + 0x18));
+            if (!hit && ab) { uint8_t *x = mv_ability(v); hit = x && mvs_has(*(uint64_t *)(x + 0x18)); }
+            if (hit) g_mvs[n++] = k;
+        }
+        g_mvs_n = n;
+    }
+    ReleaseSRWLockShared(&g_mv_set_lock);
+}
 
 /* ---- fh_move */
 static void mv_print_edit(void *console, const struct mv_edit *e) {
@@ -821,6 +946,9 @@ static int moves_command(void *console, const char *a) {
         offline_ini_path(ini);
         WritePrivateProfileStringA("moves", "edits", g_mv_enabled ? "1" : "0", ini);
         console_print(console, g_mv_enabled ? "fh_move 1: your move changes are on (saved)" : "fh_move 0: your move changes are off, the game's own moves (saved)");
+    } else if (!_stricmp(w, "effects")) {
+        console_print(console, "What a hit leaves (fh_move set ability <id> effect <n>):  0 nothing");
+        for (int i = 0; i < FX_N; i++) { snprintf(msg, sizeof(msg), "  %d  %s%s", i + 1, FX[i].name, g_fx_ready >> i & 1 ? "  (loaded)" : ""); console_print(console, msg); }
     } else if (!_stricmp(w, "fields")) {
         for (int f = 0; f < MV_NFIELDS; f++) {
             snprintf(msg, sizeof(msg), "  %-16s %-7s %s", g_mv_fields[f].name, mv_field_is_move(f) ? "move" : "ability", g_mv_fields[f].help);
@@ -867,11 +995,54 @@ static int moves_command(void *console, const char *a) {
         if (!ok) snprintf(msg, sizeof(msg), "fh_move replace: the list is full (%d)", MV_REPLS);
         else snprintf(msg, sizeof(msg), "fh_move %s: done (%d replaced, until you close the game)%s", w, g_mvr_own_n, g_mvr_hooks ? "" : "; NOT AVAILABLE, see version_proxy.log");
         console_print(console, msg);
+    } else if (!_stricmp(w, "copy") || !_stricmp(w, "uncopy") || !_stricmp(w, "moveset") || !_stricmp(w, "unmoveset") || !_stricmp(w, "voice") || !_stricmp(w, "unvoice")) {
+        const char *rest = a; while (*rest == ' ') rest++;
+        struct mv_copy x; int ok = 1, put = _strnicmp(w, "un", 2) != 0;
+        memset(&x, 0, sizeof(x));
+        if (!put) { x.kind = w[2] == 'm' ? MVC_KIND_SET : w[2] == 'v' ? MVC_KIND_VOICE : MVC_KIND_COPY; x.id = _strtoui64(rest + strlen(w), NULL, 16); }
+        if (put ? mvc_parse(rest, &x) != 1 : !x.id) {
+            console_print(console, "Usage: fh_move copy <new id> <move id> [chain <move id>] [react] | moveset <set> <set> | voice <move> other|shout|off | un... <id>");
+            return 1;
+        }
+        AcquireSRWLockExclusive(&g_mv_lock);
+        if (put) ok = mvc_put(g_mvc_own, &g_mvc_own_n, &x); else mvc_del(g_mvc_own, &g_mvc_own_n, &x);
+        ReleaseSRWLockExclusive(&g_mv_lock);
+        g_mv_dirty = 1;
+        if (!ok) snprintf(msg, sizeof(msg), "fh_move copy: the list is full (%d)", MV_COPIES);
+        else snprintf(msg, sizeof(msg), "fh_move %s: done (%d copies, until you close the game)", w, g_mvc_own_n);
+        console_print(console, msg);
+    } else if (!_stricmp(w, "slow")) {                                 /* developer: this PC as if it loaded so much slower (movegate.c) */
+        g_mvg_slow = atoi(a + strcspn(a, "wW") + 1);
+        snprintf(msg, sizeof(msg), "fh_move slow: %d ms; %ld pair(s) of heroes; the last pass took %.2f ms, the longest %.1f ms", g_mvg_slow, (long)g_mvg_n, g_mv_pass_ms, g_mv_pass_worst); console_print(console, msg);
+        for (LONG i = 0; i < g_mvg_n; i++) if (g_mvg[i].seen || g_mvg[i].on) conlog("~ moves: pair %llx %llx: ready %ld, from %u", (unsigned long long)g_mvg[i].dst, (unsigned long long)g_mvg[i].src, (long)g_mvg[i].ready, g_mvg[i].on);
+    } else if (!_stricmp(w, "reactlog")) {
+        g_mvc_rlog = atoi(a + strcspn(a, "gG") + 1);
+        snprintf(msg, sizeof(msg), "fh_move reactlog: %ld; taken so far: %ld", (long)g_mvc_rlog, (long)g_mvc_reacted); console_print(console, msg);
+    } else if (!_stricmp(w, "copydiff")) {
+        const char *rest = a; while (*rest == ' ') rest++;
+        mvc_diff(console, _strtoui64(rest + strlen(w), NULL, 16));
     } else if (!_stricmp(w, "linkwatch")) {
         const char *v = a;
         while (*v == ' ') v++;
         while (*v && *v != ' ') v++;
         mv_linkwatch(console, v);
+    } else if (!_stricmp(w, "add") || !_stricmp(w, "unadd")) {
+        struct mv_xlink x; char t[200]; int ok = 1, put = !_stricmp(w, "add");
+        const char *rest = a; while (*rest == ' ') rest++;
+        if (!put) { snprintf(t, sizeof(t), "%s", rest + 2); rest = t; }
+        if (mvl_add_parse(rest, &x) != 1) {
+            console_print(console, "Usage: fh_move add <in move> <move to start> <button> [start end] | unadd <in move> <move to start> <button>");
+            snprintf(msg, sizeof(msg), "  buttons:");
+            for (int i = 0; i < MVL_BUTTONS; i++) { size_t l = strlen(msg); snprintf(msg + l, sizeof(msg) - l, " %s", g_mvl_buttons[i].name); }
+            console_print(console, msg);
+            return 1;
+        }
+        AcquireSRWLockExclusive(&g_mv_lock);
+        if (put) ok = mvl_put(g_mvl_want, &g_mvl_want_n, &x); else mvl_del(g_mvl_want, &g_mvl_want_n, x.dst, x.tmpl, x.k);
+        ReleaseSRWLockExclusive(&g_mv_lock);
+        g_mv_dirty = 1;
+        snprintf(msg, sizeof(msg), ok ? "fh_move %s: done (until you close the game)" : "fh_move %s: the list is full (256 added links)", w);
+        console_print(console, msg);
     } else if (!_stricmp(w, "link") || !_stricmp(w, "unlink") || !_stricmp(w, "links")) {
         char t0[24] = "", t1[24] = "", t2[16] = "";
         int nf = sscanf(a, "%*s %23s %23s %15s", t0, t1, t2);
@@ -900,6 +1071,12 @@ static int moves_command(void *console, const char *a) {
         for (int i = 0; i < g_mva_cur_n; i++) {
             snprintf(msg, sizeof(msg), "  anim %llx %llx   (%s %s <- %s %s)", (unsigned long long)g_mva_cur[i].dst, (unsigned long long)g_mva_cur[i].src,
                      mvdb_hero_of(g_mva_cur[i].dst), mvdb_name(g_mva_cur[i].dst), mvdb_hero_of(g_mva_cur[i].src), mvdb_name(g_mva_cur[i].src));
+            console_print(console, msg);
+        }
+        for (int i = 0; i < g_mvc_cur_n; i++) {
+            static const char *const kind[] = { "copy", "moveset", "replace for", "voice" };
+            snprintf(msg, sizeof(msg), "  %s %llx %llx %llx%s   (%s %s)", kind[g_mvc_cur[i].kind & 3], (unsigned long long)g_mvc_cur[i].id, (unsigned long long)g_mvc_cur[i].src, (unsigned long long)g_mvc_cur[i].own,
+                     g_mvc_cur[i].flags & MVC_REACT ? " react" : "", mvdb_hero_of(g_mvc_cur[i].src), mvdb_name(g_mvc_cur[i].src));
             console_print(console, msg);
         }
         for (int i = 0; i < g_mvr_cur_n; i++) {

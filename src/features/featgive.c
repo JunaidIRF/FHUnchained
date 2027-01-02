@@ -162,7 +162,7 @@ static int api_give_feat(const char *name, uint64_t feat_id, int slot) {
     *(uint8_t **)data = d;
     *(int *)(data + 8) = slot - 1;
     if (rule_extra_now(RX_FEATS)) data[0xc] |= 1;                /* unlocked at once */
-    int r = ((int (*)(void *, void *, uint32_t, void *))(g_game_base + 0x00BF3034))(*(void **)(g_game_base + 0x04632538), f, 0x48e3ebba, data);
+    int r = event_post(EV_LEAD, f, 0x48e3ebba, data);
     conlog(r != -1 ? "~ feats: %s gets %s in slot %d" : "! feats: the game refused %s's feat %s", name, g_ft_feats[i].name, slot);
     return r != -1;
 }
@@ -209,7 +209,7 @@ static int api_place_feat(const char *name, int slot, const float *xyz) {
         *(float *)(t + 0x2c) = *(float *)(shot + 0x90) / (speed * c);
         *(int *)(t + 0x30) = slot - 1;
         *(uint64_t *)t = ft_target(f, xyz);
-        return ((int (*)(void *, void *, uint32_t, void *))(g_game_base + 0x00BF3034))(*(void **)(g_game_base + 0x04632538), f, 0xd370d340, t) != -1;
+        return event_post(EV_LEAD, f, 0xd370d340, t) != -1;
     }
     uint8_t data[0x20];
     memset(data, 0, sizeof(data));
@@ -217,7 +217,7 @@ static int api_place_feat(const char *name, int slot, const float *xyz) {
     *(uint64_t *)data = ft_target(f, xyz);         /* a feat for one fighter (Harsh Judgment ...) */
     memcpy(data + 8, xyz, 12);
     *(int *)(data + 0x14) = slot - 1;
-    return ((int (*)(void *, void *, uint32_t, void *))(g_game_base + 0x00BF3034))(*(void **)(g_game_base + 0x04632538), f, 0x5348d9dd, data) != -1;
+    return event_post(EV_LEAD, f, 0x5348d9dd, data) != -1;
 }
 
 /* version 9: how often the feat in slot 1-4 can still be used: 0 = used up (the game takes it out of the slot a moment later: an

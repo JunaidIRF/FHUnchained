@@ -221,7 +221,7 @@ static void fl_object(struct fl *l, uint8_t *e) {
 }
 /* ---- outlines, this PC's own */
 #define OL_MAX 64
-static struct { char name[48]; int prop; uint32_t rgba, on_rgba; ULONGLONG until; uint8_t *on; } g_ol[OL_MAX];     /* on: the entity that has it now */
+static struct { char name[48]; int prop; uint32_t rgba, on_rgba; ULONGLONG until, again; uint8_t *on; int self; } g_ol[OL_MAX];     /* on: the entity that has it now; self: a fighter as he is */
 static int api_outline(const char *name, int prop, uint32_t rgba, int ms) {
     int at = -1;
     if (!mods_in_match() || (!(name && name[0]) && !prop)) return 0;
@@ -232,32 +232,72 @@ static int api_outline(const char *name, int prop, uint32_t rgba, int ms) {
     g_ol[at].until = ms > 0 ? GetTickCount64() + (ULONGLONG)ms : 0;
     return 1;
 }
+/* A fighter has an effect of the game (FXSilhouette) that gives his parts their team's line or takes every line away, in each frame. So for the parts of a fighter with a line of ours the answer
+ * is ours, in the game's two functions themselves (2027-01-02; ten times a second against it was seldom seen) */
+static struct { uint8_t *volatile e[32]; volatile LONG n; volatile uint32_t rgba; } g_olp[OL_MAX]; static volatile LONG g_olp_any;
+static int olp_of(const uint8_t *e, uint32_t *rgba) {
+    for (int i = 0; g_olp_any && e && i < OL_MAX; i++) for (LONG k = 0, n = g_olp[i].n; k < n; k++) if (g_olp[i].e[k] == e) { *rgba = g_olp[i].rgba; return 1; }
+    return 0;
+}
+typedef void (*pfn_LineOn)(void *mgr, uint8_t *e, uint32_t mask, const uint8_t *line, const uint8_t *fill, uint8_t how, uint8_t all, void *pic);
+typedef void (*pfn_LineOff)(void *mgr, uint8_t *e, uint32_t mask);
+static pfn_LineOn orig_LineOn; static pfn_LineOff orig_LineOff;
+static void hook_LineOn(void *mgr, uint8_t *e, uint32_t mask, const uint8_t *line, const uint8_t *fill, uint8_t how, uint8_t all, void *pic) {
+    uint32_t v;
+    if (olp_of(e, &v)) { uint8_t c[4] = { (uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v }, in[4] = { 0 }; orig_LineOn(mgr, e, mask, c, in, 0xFE, all, pic); return; }
+    orig_LineOn(mgr, e, mask, line, fill, how, all, pic);
+}
+static void hook_LineOff(void *mgr, uint8_t *e, uint32_t mask) { uint32_t v; if (!olp_of(e, &v)) orig_LineOff(mgr, e, mask); }
+static void ol_install(void) {
+    static const uint8_t a[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x44, 0x89, 0x44, 0x24, 0x18 }, b[] = { 0x4C, 0x8B, 0xDC, 0x49, 0x89, 0x5B, 0x08, 0x49, 0x89, 0x6B, 0x18, 0x49, 0x89, 0x73, 0x20 };
+    static int done;
+    if (done) return;
+    done = 1;
+    orig_LineOn = (pfn_LineOn)install_detour_to((void **)&orig_LineOn, g_game_base + 0x0127C488, a, sizeof(a), (void *)hook_LineOn, "LineOn");
+    orig_LineOff = (pfn_LineOff)install_detour_to((void **)&orig_LineOff, g_game_base + 0x0127C7EC, b, sizeof(b), (void *)hook_LineOff, "LineOff");
+}
 static void ol_put(uint8_t *e, uint32_t rgba) {
     static void *none;
     void *mgr = *(void **)(g_game_base + 0x04368000);
     if (!mgr || !rd_ok(e, 0x1d0)) return;
-    if (!rgba) { ((void (*)(void *, void *, uint32_t))(g_game_base + 0x0127C7EC))(mgr, e, 0xFFFF); return; }
+    if (!rgba) { (orig_LineOff ? orig_LineOff : (pfn_LineOff)(g_game_base + 0x0127C7EC))(mgr, e, 0xFFFF); return; }
     if (!none) none = ((void *(*)(void *, uint64_t, uint64_t))(g_game_base + 0x0076C654))(g_game_base + 0x03E85C60, 0, 0);
     uint8_t c[4] = { (uint8_t)(rgba >> 24), (uint8_t)(rgba >> 16), (uint8_t)(rgba >> 8), (uint8_t)rgba }, in[4] = { 0 };
-    ((void (*)(void *, void *, uint32_t, void *, void *, uint8_t, uint8_t, void *))(g_game_base + 0x0127C488))(mgr, e, 0xFFFF, c, in, 0xFE, 1, &none);      /* 0xFE: the broad, soft line (0xFF: a thin one) */
+    (orig_LineOn ? orig_LineOn : (pfn_LineOn)(g_game_base + 0x0127C488))(mgr, e, 0xFFFF, c, in, 0xFE, 1, &none);      /* 0xFE: the broad, soft line (0xFF: a thin one) */
+}
+/* A fighter as he is: his own entity has no picture (+0x178), and then the game's function does nothing, not for his armour and weapons either (v0.0.1: no line around a hero).
+ * So each of his parts gets it, and ten times a second the ones that are new. i: his place in g_ol */
+static void ol_parts(int i0, uint8_t *e, uint32_t rgba) {
+    uint8_t *part[96]; int n = fl_parts(e, part, 0, 96, 0);
+    int with = 0, k = 0; static int told;
+    ol_install();
+    g_olp[i0].rgba = rgba;
+    for (int i = 0; rgba && i < n && k < 32; i++) if (*(uint64_t *)(part[i] + 0x178)) g_olp[i0].e[k++] = part[i];      /* (mostly the same ones in the same places) */
+    InterlockedExchange(&g_olp[i0].n, k);
+    if (k) g_olp_any = 1;
+    for (int i = 0; i < n; i++) if (*(uint64_t *)(part[i] + 0x178)) { ol_put(part[i], rgba); with++; }
+    if (told != (with << 8 | n) ) { told = with << 8 | n; conlog("~ outline: %d parts, %d with a picture, %08x", n, with, rgba); }
 }
 static void ol_tick(void) {
     ULONGLONG now = GetTickCount64();
     for (int i = 0; i < OL_MAX; i++) {
         if (!g_ol[i].until && !g_ol[i].on) continue;
-        uint8_t *e = NULL;
+        uint8_t *e = NULL; int dis = 0;
         if (g_ol[i].until > now) {
             struct fl *l = g_ol[i].name[0] ? fl_get(g_ol[i].name, 0) : NULL;
             struct prop *p = g_ol[i].prop ? prop_num(g_ol[i].prop) : NULL;
-            e = l && l->obj ? (l->p.state == 2 ? l->p.ent : NULL) : g_ol[i].name[0] ? fl_entity(api_fighter(g_ol[i].name)) : p && p->state == 2 ? p->ent : NULL;
+            e = l && l->obj ? (l->p.state == 2 ? l->p.ent : NULL) : g_ol[i].name[0] ? fl_entity(api_fighter(g_ol[i].name)) : p && p->state == 2 ? p->ent : NULL; dis = l && l->obj;
         }
-        if (e == g_ol[i].on && (!e || g_ol[i].rgba == g_ol[i].on_rgba)) { if (g_ol[i].until <= now) g_ol[i].until = 0; continue; }
-        if (g_ol[i].on) ol_put(g_ol[i].on, 0);
-        if (e) ol_put(e, g_ol[i].rgba);
-        g_ol[i].on = e; g_ol[i].on_rgba = g_ol[i].rgba;
+        int self = e && g_ol[i].name[0] && !dis;
+        if (e == g_ol[i].on && (!e || g_ol[i].rgba == g_ol[i].on_rgba)) {
+            if (g_ol[i].until <= now) g_ol[i].until = 0;
+            if (!e || !self || now < g_ol[i].again) continue;
+        } else if (g_ol[i].on && e != g_ol[i].on) { InterlockedExchange(&g_olp[i].n, 0); if (!g_ol[i].self) ol_put(g_ol[i].on, 0); else if (fl_entity(api_fighter(g_ol[i].name)) == g_ol[i].on) ol_parts(i, g_ol[i].on, 0); }      /* (a hero who is gone has taken his along. Another colour for the same one is only put over the old: off and on again in one frame, and it is gone) */
+        if (e && self) { ol_parts(i, e, g_ol[i].rgba); g_ol[i].again = now + 100; } else if (e) ol_put(e, g_ol[i].rgba);
+        g_ol[i].on = e; g_ol[i].on_rgba = g_ol[i].rgba; g_ol[i].self = self;
     }
 }
-static void ol_lost(const uint8_t *e) { for (int i = 0; i < OL_MAX; i++) if (g_ol[i].on == e && e) { ol_put(g_ol[i].on, 0); g_ol[i].on = NULL; } }      /* before the entity goes */
+static void ol_lost(const uint8_t *e) { for (int i = 0; i < OL_MAX; i++) if (g_ol[i].on == e && e) { InterlockedExchange(&g_olp[i].n, 0); if (!g_ol[i].self) ol_put(g_ol[i].on, 0); g_ol[i].on = NULL; } }      /* before the entity goes */
 /* ---- jumping, and being held in a place: in the physics step of the fighter himself (props.c hook_Step: his place and his speed for this step, in m/s), so he really is there. From one step of the
  * simulation on, the same on every PC; the numbers depend on nothing but the time since then and what is around him.
  * On the ground a fighter is kept from walls by lines along them and not by their shapes (props.c), and those know nothing of a jump: so the way of each step is tried with his shape (FUN_140bf3bcc, as his own
@@ -810,7 +850,7 @@ static void fl_apply(const char *t) {              /* main thread, a PC that joi
 }
 static volatile LONG g_fl_over;                    /* hook_AllOut: the match is over, its entities go */
 static void prop_hook(void);
-static void fl_reset(void) { for (LONG i = 0; i < g_fl_n; i++) fl_drop(&g_fl[i]); ftune_back(); InterlockedExchange(&g_jumps, 0); for (int i = 0; i < 16; i++) { g_jump[i].t = 0; g_jump[i].f = NULL; } InterlockedExchange(&g_mute_n, 0); fl_forget(); InterlockedExchange(&g_in_block, 0); InterlockedExchange(&g_rk_win, 0); g_part_want = 0; for (int i = 0; i < OL_MAX; i++) { g_ol[i].on = NULL; g_ol[i].until = 0; } }
+static void fl_reset(void) { for (LONG i = 0; i < g_fl_n; i++) fl_drop(&g_fl[i]); ftune_back(); InterlockedExchange(&g_jumps, 0); for (int i = 0; i < 16; i++) { g_jump[i].t = 0; g_jump[i].f = NULL; } InterlockedExchange(&g_mute_n, 0); fl_forget(); InterlockedExchange(&g_in_block, 0); InterlockedExchange(&g_rk_win, 0); g_part_want = 0; for (int i = 0; i < OL_MAX; i++) { g_ol[i].on = NULL; g_ol[i].until = 0; g_olp[i].n = 0; } g_olp_any = 0; }
 static void fl_tick(void) {                        /* main thread, every frame */
     vc_tick();
     aft_tick();

@@ -43,6 +43,11 @@ static uint8_t *g_bs_session;         /* the session the slots below belong to *
 static int g_bs_live[16];             /* bots added here and not removed, per team (slots of type 1) */
 static volatile LONG64 g_bs_change[32];    /* bot_change: agent ids whose place gets another bot, 0 = free */
 static volatile LONG g_bs_nchange;
+/* in a running fight they come one after the other: making a fighter stops the picture for a moment, and five at once stopped a PC for three seconds: too long for a
+ * LAN match, it ended there (survival with eight players, 2027-01-01) */
+#define BS_APART 700                  /* ms */
+static int g_bs_late[16];             /* still to come */
+static ULONGLONG g_bs_last;
 static int g_bs_retiring;             /* retired slots still in the arrays (their bot is leaving) */
 
 static int lan_others(void) {                     /* PCs that joined */
@@ -83,7 +88,7 @@ static void bs_work(uint8_t *s) {
         g_sold_n = g_sold_done = 0;
         memset(g_sold, 0, sizeof(g_sold)); memset(g_sold_rx, 0, sizeof(g_sold_rx));
         for (int i = 0; i < 8; i++) g_bk_tell[i] = 0;
-        memset(g_bs_live, 0, sizeof(g_bs_live));
+        memset(g_bs_live, 0, sizeof(g_bs_live)); memset(g_bs_late, 0, sizeof(g_bs_late));
         memset(g_bk_slot, 0, sizeof(g_bk_slot));
         memset(g_bk_nqueue, 0, sizeof(g_bk_nqueue));
         memset(g_bk_have, 0, sizeof(g_bk_have));
@@ -92,7 +97,7 @@ static void bs_work(uint8_t *s) {
         for (int i = 0; i < 32; i++) g_bs_change[i] = 0;
     }
     if (g_link_role == 2) {                   /* only the host's session makes bots */
-        for (int t = 0; t < 16; t++) g_bs_add[t] = g_bs_rem[t] = 0;
+        for (int t = 0; t < 16; t++) g_bs_add[t] = g_bs_rem[t] = g_bs_late[t] = 0;
         return;
     }
     /* another bot in his place: a slot whose bot leaves is empty (FUN_140b75940), and the game's next look at the slots asks for a new one. The mode's own bots too */
@@ -120,8 +125,11 @@ static void bs_work(uint8_t *s) {
         LONG want = InterlockedExchange(&g_bs_add[t], 0), drop = InterlockedExchange(&g_bs_rem[t], 0);
         if (!team) {
             if (want || drop) conlog("! bots: team %d is not in this match", t);
+            g_bs_late[t] = 0;
             continue;
         }
+        for (; drop > 0 && g_bs_late[t] > 0; drop--) { g_bs_late[t]--; if (g_bk_nqueue[t] > 0) g_bk_nqueue[t]--; }      /* the newest first: not here yet */
+        want += g_bs_late[t]; g_bs_late[t] = 0;
         uint8_t *e;
         int n = bs_slots(team, &e), top = BS_FIRST - 1;
         /* take out the retired slots whose bot has left; ask the game to remove the bots of the others */
@@ -160,6 +168,12 @@ static void bs_work(uint8_t *s) {
             if (want > room) {
                 conlog("! bots: team %d: %ld asked, room for %d (%d bot places in all)", t, (long)want, room > 0 ? room : 0, 64 - humans_slots());
                 want = room > 0 ? room : 0;
+            }
+            if (mods_in_match() && want > 0) {
+                ULONGLONG now = GetTickCount64();
+                int one = now - g_bs_last >= BS_APART;
+                if (one) g_bs_last = now;
+                g_bs_late[t] = (int)want - one; want = one;
             }
             for (LONG k = 0; k < want; k++) {
                 uint8_t slot[0x30];
@@ -462,7 +476,7 @@ static void hook_SessionInGame(uint8_t *session) {
     if (g_bk_nwait) bk_tick();
     if (g_sim_n) sim_tick(session);
     int work = session != g_bs_session || g_bs_retiring > 0 || g_bs_nchange;   /* a new match, or a bot still to take out */
-    for (int t = 0; t < 16 && !work; t++) work = g_bs_add[t] || g_bs_rem[t];
+    for (int t = 0; t < 16 && !work; t++) work = g_bs_add[t] || g_bs_rem[t] || g_bs_late[t];
     if (work) bs_work(session);
     orig_SessionInGame(session);
 }

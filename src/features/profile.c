@@ -1,3 +1,4 @@
+/* fh_profile <seconds> <ms> (2027-01-01): only what ran in frames that took longer than that many ms (hitches): the samples of a frame are kept until it is over. */
 /* profile.c (included by version_proxy.c): fh_profile [seconds] (developer, 2026-12-16): where the game's time goes, and how
  * much of it is our code. A helper thread stops the busiest threads for a moment about 500 times a second, walks their
  * stack and lets them go on. Counted per function (start rva): "self" = it was running, "in" = it was running or had
@@ -11,7 +12,9 @@
 struct pf_fn { uint64_t key; uint32_t self, in, stamp; };      /* key = thread index << 56 | module << 48 | function start (offset) */
 static struct pf_fn *g_pf;
 static volatile LONG g_pf_on;
-static int g_pf_secs;
+static int g_pf_secs, g_pf_ms;
+#define PF_PEND 4096
+static struct { uint8_t k, n, ours; uint64_t fn[PF_DEPTH]; } *g_pf_pend;
 static DWORD g_pf_main;                                     /* the thread that runs the console (the game's main thread) */
 static HMODULE g_pf_self;
 static uint32_t g_pf_selfsize;
@@ -56,10 +59,25 @@ static DWORD WINAPI profile_thread(void *p) {
     LARGE_INTEGER q, t0, t;
     QueryPerformanceFrequency(&q); QueryPerformanceCounter(&t0);
     LONG fr0 = overlay_present_count();
-    uint32_t stamp = 0, lost = 0;
+    uint32_t stamp = 0, lost = 0, slow = 0; int np = 0; LONG frame = g_frame_no;
     timeBeginPeriod(1);
     do {
-        Sleep(2);
+        Sleep(g_pf_ms ? 1 : 2);
+        if (g_pf_ms && g_frame_no != frame) {                /* the frame is over: was it a slow one? */
+            int keep = g_frame_no == frame + 1 && g_frame_ms >= g_pf_ms;
+            frame = g_frame_no; slow += keep;
+            for (int j = 0; keep && j < np; j++) {
+                int k = g_pf_pend[j].k;
+                th[k].samples++; th[k].ours += g_pf_pend[j].ours; stamp++;
+                for (int i = 0; i < g_pf_pend[j].n; i++) {
+                    struct pf_fn *s = pf_slot((uint64_t)(k + 1) << 56 | g_pf_pend[j].fn[i]);
+                    if (!s) continue;
+                    if (!i) s->self++;
+                    if (s->stamp != stamp) { s->stamp = stamp; s->in++; }
+                }
+            }
+            np = 0;
+        }
         for (int k = 0; k < nt; k++) {
             uint64_t fn[PF_DEPTH]; int n = 0, ours = 0;
             CONTEXT x;
@@ -83,6 +101,10 @@ static DWORD WINAPI profile_thread(void *p) {
             }
             ResumeThread(th[k].h);
             if (!n) { lost++; continue; }
+            if (g_pf_ms) {
+                if (np < PF_PEND) { g_pf_pend[np].k = (uint8_t)k; g_pf_pend[np].n = (uint8_t)n; g_pf_pend[np].ours = (uint8_t)ours; memcpy(g_pf_pend[np].fn, fn, sizeof(fn[0]) * n); np++; }
+                continue;
+            }
             th[k].samples++; th[k].ours += ours; stamp++;
             for (int i = 0; i < n; i++) {
                 struct pf_fn *s = pf_slot((uint64_t)(k + 1) << 56 | fn[i]);
@@ -126,16 +148,21 @@ static DWORD WINAPI profile_thread(void *p) {
             }
         fclose(f);
     }
+    if (g_pf_ms) conlog("fh_profile: %u frames over %d ms in %.0f s", slow, g_pf_ms, secs);
     conlog("fh_profile: %.0f s, %.1f fps;%s details in fh_profile.txt", secs, fr / secs, sum);
     InterlockedExchange(&g_pf_on, 0);
     return 0;
 #undef CPU
 }
 static void profile_command(void *console, const char *a) {
-    int s = atoi(a);
+    int s = atoi(a), lim = 0;
+    sscanf(a, "%*d %d", &lim);
     g_pf_secs = s >= 2 && s <= 120 ? s : 20;
     g_pf_main = GetCurrentThreadId();
     if (InterlockedCompareExchange(&g_pf_on, 1, 0)) { console_print(console, "fh_profile: already measuring"); return; }
+    g_pf_ms = lim > 0 ? lim : 0;
+    if (g_pf_ms && !g_pf_pend) g_pf_pend = VirtualAlloc(NULL, sizeof(*g_pf_pend) * PF_PEND, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!g_pf_pend) g_pf_ms = 0;
     if (!g_pf) g_pf = VirtualAlloc(NULL, sizeof(*g_pf) * PF_HASH, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     MODULEINFO mi = { 0 };
     GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)(void *)profile_command, &g_pf_self);

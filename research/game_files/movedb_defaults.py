@@ -14,6 +14,7 @@ Defense phases: <u64 id><u32 0x2459006F> DecisionClipPhase (u32, u8, reference),
 import sys, os, struct, pickle, json, re, collections
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools')); import paths
 import forge
+FX = {0x1ef05bc95: 1, 0x14a61f6e5: 2, 0xcca32592: 3, 0x8147f4bb: 4, 0x4d33ce40: 5, 0x14bfece6c: 6}      # the numbers of "effect"
 scan, outp = sys.argv[1], sys.argv[2]
 files = pickle.load(open(os.path.join(scan, 'marks.pkl'), 'rb'))
 PH_CLS = struct.pack('<I', 0x2459006F)
@@ -56,6 +57,12 @@ for a in sorted({fk[0] for fk in want}):
                     if f + 9 <= len(span):
                         b3, unb, oos, kill, bl, stun, rev = span[f:f + 7]
                         rec.update({'can_unbalance': unb, 'can_kill': kill, 'can_bleed': bl, 'can_stun': stun, 'revenge_gain': rev})
+                    m = k + 8 + 16                               # ModifiersToApply: count u32, then a reference each; the bleeds and the fire of src/moves/moveeffect.c
+                    nm = struct.unpack_from('<I', span, m)[0] if m + 4 <= len(span) else 0
+                    rec['effect'] = 0
+                    for c in range(min(nm, 8)):
+                        r = m + 4 + 12 * c
+                        if r + 9 <= len(span) and span[r] == 1: rec['effect'] = rec['effect'] or FX.get(struct.unpack_from('<Q', span, r + 1)[0], 0)
                 else: bad['no flags'] += 1
                 ab['%x' % oid] = rec
             else:

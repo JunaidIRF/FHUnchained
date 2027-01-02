@@ -157,7 +157,7 @@ class MainForm : Form
         tabs.TabPages.Add(new LooksPage());
         tabs.TabPages.Add(new ArcadePage());
         tabs.TabPages.Add(new ModsPage());
-        tabs.TabPages.Add(new MovesPage());
+        var movesPage = new MovesPage(); tabs.TabPages.Add(movesPage); tabs.TabPages.Add(new MoveChangesPage(movesPage));
         tabs.TabPages.Add(new MapPage());
         tabs.TabPages.Add(new SettingsPage());
 
@@ -267,7 +267,9 @@ class GearPage : TabPage
     List<GearHero> heroes = new List<GearHero>();
     Label lblHero, lblStatus, lblSummary;
     CheckBox chkOn, chkAuto;
-    ComboBox cRarity, cLevel, cOvercraft;
+    ComboBox cRarity, cLevel, cOvercraft, cPieces;
+    List<string> rowKeys = new List<string>();       // the piece of each row of the grid: helm, helm.2 ...
+    GroupBox gridBox, reportBox;
     TextBox tGearLevel, tGearScore, tRep, tHeroLevel, tCurrency;
     CheckBox[] perkOn = new CheckBox[7];
     TextBox[] perkVal = new TextBox[7];
@@ -307,6 +309,47 @@ class GearPage : TabPage
         }
         return t;
     }
+    const int MAX_PIECES = 30;
+    static int Count(string v)
+    {
+        int n;
+        return v.Trim().Equals("max", StringComparison.OrdinalIgnoreCase) ? MAX_PIECES : int.TryParse(v.Trim(), out n) ? Math.Max(1, Math.Min(MAX_PIECES, n)) : 1;
+    }
+    static string PieceName(string key)       // helm.2 -> Helm 2
+    {
+        var p = key.Split('.');
+        int i = Array.IndexOf(Pieces, p[0]);
+        return (i < 0 ? p[0] : PieceNames[i]) + (p.Length < 2 ? "" : i > 2 ? ", no. " + p[1] : " " + p[1]);
+    }
+    // One row for every piece the hero has (get: the hero's or [all]'s value of a key).
+    void MakeRows(Func<string, string> get)
+    {
+        var keys = new List<string>();
+        foreach (var p in Pieces)
+        {
+            string many = get == null ? "" : get(p + ".pieces");
+            if (many.Length == 0 && get != null) many = get("pieces");
+            keys.Add(p);
+            for (int i = 2; i <= Count(many); i++) keys.Add(p + "." + i);
+        }
+        if (!keys.SequenceEqual(rowKeys))
+        {
+            rowKeys = keys;
+            grid.Rows.Clear();
+            foreach (var k in keys)
+            {
+                int r = grid.Rows.Add(PieceName(k), DEF, "", "", "", "", "", "");
+                if (k.Contains(".")) { grid.Rows[r].Cells[7].ReadOnly = true; grid.Rows[r].Cells[7].Style.BackColor = SystemColors.Control; }
+            }
+        }
+        Fit(grid, gridBox);
+    }
+    static void Fit(DataGridView g, GroupBox box)
+    {
+        int h = g.ColumnHeadersHeight + Math.Max(g.Rows.Count, Pieces.Length) * g.RowTemplate.Height + 3;
+        if (box != null) box.Height += h - g.Height;
+        g.Height = h;
+    }
     static string Val(ComboBox c) { return c.SelectedIndex <= 0 ? "" : c.Text; }
 
     public GearPage()
@@ -345,11 +388,12 @@ class GearPage : TabPage
         cRarity = UI.Combo(false, new[] { DEF }.Concat(Rarities).ToArray()); cRarity.Width = 100;
         cLevel = UI.Combo(false, DEF, "max", "0", "1", "2", "3", "4", "5"); cLevel.Width = 80;
         cOvercraft = UI.Combo(false, DEF, "max", "0", "1", "2", "3", "4"); cOvercraft.Width = 80;
+        cPieces = UI.Combo(false, new[] { DEF }.Concat(Enumerable.Range(1, MAX_PIECES).Select(i => i.ToString())).ToArray()); cPieces.Width = 80;
         tGearLevel = new TextBox { Width = 60 }; tGearScore = new TextBox { Width = 60 };
         flow.Controls.Add(Box("Gear (every piece)",
             Grid2("Rarity", cRarity, "Level (0-5)", cLevel, "Overcraft (0-4)", cOvercraft, null,
-                  "Gear level (25-30)", tGearLevel, "Gear score (150-180)", tGearScore),
-            Hint("Set one of Level, Gear level or Gear score. Left on default / empty = max Legendary.")));
+                  "Gear level (25-30)", tGearLevel, "Gear score (150-180)", tGearScore, "Pieces of each part", cPieces),
+            Hint("Set one of Level, Gear level or Gear score. Left on default / empty = max Legendary. With more than one piece of each part you choose on the gear screen; after Apply every piece has its own row below.")));
 
         // ---- perks
         chkAuto = new CheckBox { Text = "Auto (as many perks active as possible)", AutoSize = true, Margin = new Padding(3, 2, 3, 6) };
@@ -373,14 +417,13 @@ class GearPage : TabPage
         var rc = new DataGridViewComboBoxColumn { HeaderText = "Rarity", FlatStyle = FlatStyle.Flat, FillWeight = 95 };
         rc.Items.Add(DEF); rc.Items.AddRange(Rarities);
         grid.Columns.Add(rc);
-        foreach (var h in new[] { "Level (0-5)", "Gear level", "Overcraft", "Look", "Perks" })
+        foreach (var h in new[] { "Level (0-5)", "Gear level", "Overcraft", "Look", "Perks", "How many" })
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = h, FillWeight = h == "Look" ? 110 : 70 });
         grid.Columns[0].DefaultCellStyle.BackColor = SystemColors.Control;
-        for (int i = 0; i < Pieces.Length; i++) grid.Rows.Add(PieceNames[i], DEF, "", "", "", "", "");
-        grid.Height = grid.ColumnHeadersHeight + Pieces.Length * grid.RowTemplate.Height + 3;
+        MakeRows(null);
         grid.DataError += (s, ev) => { ev.ThrowException = false; };
-        flow.Controls.Add(Box("Single pieces (optional)", grid,
-            Hint("Only fill in what should differ from the settings above. Look = look number (1 = first) or a look id. Perks = two rows, e.g. 1,4.")));
+        flow.Controls.Add(gridBox = Box("Single pieces (optional)", grid,
+            Hint("Only fill in what should differ from the settings above. Look = look number (1 = first) or a look id. Perks = two rows, e.g. 1,4. How many = pieces of this part (1-30).")));
 
         // ---- current gear
         lblSummary = new Label { AutoSize = true, MaximumSize = new Size(W - 30, 0), Margin = new Padding(3, 2, 3, 6) };
@@ -392,7 +435,7 @@ class GearPage : TabPage
             reportGrid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = h, FillWeight = h == "Perk points" ? 140 : h == "Piece" ? 105 : 70 });
         reportGrid.Height = reportGrid.ColumnHeadersHeight + Pieces.Length * reportGrid.RowTemplate.Height + 3;
         reportGrid.SelectionChanged += delegate { reportGrid.ClearSelection(); };
-        flow.Controls.Add(Box("Current gear (what the last apply made)", lblSummary, reportGrid));
+        flow.Controls.Add(reportBox = Box("Current gear (what the last apply made)", lblSummary, reportGrid));
 
         // ---- all heroes
         tCurrency = new TextBox { Width = 90 };
@@ -522,7 +565,7 @@ class GearPage : TabPage
         lblStatus.ForeColor = cur.On ? Color.FromArgb(30, 120, 50) : Color.DimGray;
         bool hasSection = Ini.Sections(f).Any(s => s.Equals(curSection, StringComparison.OrdinalIgnoreCase));
         chkOn.Checked = hasSection && g("enabled") != "0";
-        UI.SetCombo(cRarity, g("rarity")); UI.SetCombo(cLevel, g("level")); UI.SetCombo(cOvercraft, g("overcraft"));
+        UI.SetCombo(cRarity, g("rarity")); UI.SetCombo(cLevel, g("level")); UI.SetCombo(cOvercraft, g("overcraft")); UI.SetCombo(cPieces, g("pieces"));
         tGearLevel.Text = g("gearlevel"); tGearScore.Text = g("gearscore");
         tRep.Text = g("reputation"); tHeroLevel.Text = g("hero_level");
         string perks = g("perks");
@@ -539,14 +582,16 @@ class GearPage : TabPage
                     perkVal[n - 1].Text = kv.Length > 1 && kv[1] != "max" ? kv[1] : "";
                 }
             }
-        for (int r = 0; r < Pieces.Length; r++)
+        MakeRows(k => { string v = g(k); return v.Length > 0 ? v : Ini.Get(f, "all", k); });
+        for (int r = 0; r < rowKeys.Count; r++)
         {
-            string p = Pieces[r];
+            string p = rowKeys[r];
             var row = grid.Rows[r];
             string rar = g(p + ".rarity");
             row.Cells[1].Value = Rarities.FirstOrDefault(x => x.Equals(rar, StringComparison.OrdinalIgnoreCase)) ?? DEF;
             row.Cells[2].Value = g(p + ".level"); row.Cells[3].Value = g(p + ".gearlevel");
             row.Cells[4].Value = g(p + ".overcraft"); row.Cells[5].Value = g(p + ".look"); row.Cells[6].Value = g(p + ".perks");
+            row.Cells[7].Value = p.Contains(".") ? "" : g(p + ".pieces");
         }
         ShowReport();
     }
@@ -561,7 +606,7 @@ class GearPage : TabPage
         string txt = Paths.ReadShared(Path.Combine(Paths.Root, "gear_report.txt")) ?? "";
         bool inHero = false;
         string head = null;
-        var pieceRx = new System.Text.RegularExpressions.Regex(@"^(\w+)\s+(\w+)\s+level (\d+) \+ (\d+) overcraft, look (\S+), perks ?(.*)$");
+        var pieceRx = new System.Text.RegularExpressions.Regex(@"^([\w.]+)\s+(\w+)\s+level (\d+) \+ (\d+) overcraft, look (\S+), perks ?(.*)$");
         foreach (var raw in txt.Split('\n'))
         {
             string l = raw.TrimEnd('\r');
@@ -570,15 +615,15 @@ class GearPage : TabPage
             if (!inHero) continue;
             var m = pieceRx.Match(l.Trim());
             if (!m.Success) continue;
-            int pi = Array.IndexOf(Pieces, m.Groups[1].Value);
             int lv = int.Parse(m.Groups[3].Value);
             string rar = m.Groups[2].Value;
             string perkPts = string.Join(",  ", m.Groups[6].Value.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)
                                                    .Select(x => x.Contains(":") ? "row " + x.Split(':')[0] + ": " + x.Split(':')[1] : x));
-            reportGrid.Rows.Add(pi >= 0 ? PieceNames[pi] : m.Groups[1].Value, rar,
+            reportGrid.Rows.Add(PieceName(m.Groups[1].Value), rar,
                                 rar == "Legendary" ? (25 + lv).ToString() : lv.ToString(), m.Groups[4].Value, m.Groups[5].Value.Replace("/", " of "), perkPts);
         }
         reportGrid.ClearSelection();
+        Fit(reportGrid, reportBox);
         if (head == null) { lblSummary.Text = "No generated gear yet. Tick 'Switched on' (or press Max everything), then Apply."; return; }
         var hm = System.Text.RegularExpressions.Regex.Match(head, @"rep (\d+) lvl (\d+), perks active: ?(.*)$");
         lblSummary.Text = hm.Success
@@ -600,19 +645,20 @@ class GearPage : TabPage
     {
         string f = Paths.GearIni, s = curSection;
         Ini.Set(f, s, "enabled", chkOn.Checked ? "1" : "0");
-        Ini.Set(f, s, "rarity", Val(cRarity)); Ini.Set(f, s, "level", Val(cLevel)); Ini.Set(f, s, "overcraft", Val(cOvercraft));
+        Ini.Set(f, s, "rarity", Val(cRarity)); Ini.Set(f, s, "level", Val(cLevel)); Ini.Set(f, s, "overcraft", Val(cOvercraft)); Ini.Set(f, s, "pieces", Val(cPieces));
         Ini.Set(f, s, "gearlevel", tGearLevel.Text.Trim()); Ini.Set(f, s, "gearscore", tGearScore.Text.Trim());
         Ini.Set(f, s, "reputation", tRep.Text.Trim()); Ini.Set(f, s, "hero_level", tHeroLevel.Text.Trim());
         Ini.Set(f, s, "perks", PerkString());
         grid.EndEdit();
-        string[] keys = { null, "rarity", "level", "gearlevel", "overcraft", "look", "perks" };
-        for (int r = 0; r < Pieces.Length; r++)
+        string[] keys = { null, "rarity", "level", "gearlevel", "overcraft", "look", "perks", "pieces" };
+        for (int r = 0; r < rowKeys.Count; r++)
             for (int c = 1; c < keys.Length; c++)
             {
+                if (c == 7 && rowKeys[r].Contains(".")) continue;
                 object v = grid.Rows[r].Cells[c].Value;
                 string sv = v == null ? "" : v.ToString().Trim();
                 if (sv == DEF) sv = "";
-                Ini.Set(f, s, Pieces[r] + "." + keys[c], sv);
+                Ini.Set(f, s, rowKeys[r] + "." + keys[c], sv);
             }
     }
 

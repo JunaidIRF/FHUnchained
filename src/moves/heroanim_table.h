@@ -41,4 +41,8 @@ static const struct { const char *key; uint64_t rootset, anim; } g_mva_heroanim[
     { "VikingH034Varangian", 0x2b499aae9ULL, 0x2b4995332ULL },   /* Varangian Guard: Hero_Viking_H034Varangian_M_MainAnimation_Content */
     { "VikingHybrid", 0x4b61802cULL, 0x26658b846ULL },   /* Valkyrie: Hero_Viking_Hybrid_F_SpearShield_MainAnimation_Content */
     { "VikingTank", 0x459b5168ULL, 0x26658b98aULL },   /* Warlord: Hero_Viking_Tank_M_GladiusShield_MainAnimation_Content */
+    { "NpcGuardian", 0x16b4384b1ULL, 0x2665b1697ULL },   /* Breach: the guardian (movedb_npc.py); more animations: g_mva_more */
+    { "NpcCaptain", 0x786a0974ULL, 0x26658d0edULL },   /* Breach: the captain */
+    { "NpcCommander", 0x149e6876eULL, 0x26658aa5fULL },   /* Breach: the commander */
+    { "NpcApollyon", 0xb5f4500cULL, 0x27fd7f7d9ULL },   /* the story's boss: her layer over the launch Warden */
 };

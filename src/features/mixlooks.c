@@ -206,7 +206,10 @@ static void hook_ArmorLooks(uint8_t *arm, uint64_t *list) {      /* list: { entr
             break;
         }
 }
+static int or_install(void);                     /* ornaments.c */
+static void or_load(void);
 static int ml_install(void) {                    /* mov [rsp+0x10],rbx / mov [rsp+0x18],rbp */
+    or_install();
     static const uint8_t x[] = { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18 };
     static const uint8_t h[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10 };     /* mov [rsp+8],rbx / mov [rsp+0x10],rbp */
     if (!orig_PartHero) orig_PartHero = (pfn_PartHero)install_detour_to((void **)&orig_PartHero, g_game_base + ML_RVA_PARTHERO, h, sizeof(h), (void *)hook_PartHero, "ArmorPartHero");
@@ -271,6 +274,7 @@ static int ml_hidden_init(void) {                /* once; 0 = the heroes are not
     return 1;
 }
 static void ml_load(void) {                      /* save\mixed_looks.ini */
+    or_load();
     char p[MAX_PATH], v[40];
     ml_hidden_init();
     mod_file(p, "save\\mixed_looks.ini");
@@ -297,7 +301,8 @@ static int g_ml_list = -1;                       /* next hero to write; -1 = not
 static FILE *g_ml_f;
 static int g_ml_lines;
 static int g_ml_skins, g_ml_weapons, g_ml_story;
-#define ML_LIST_HEAD "#11 hero|piece|look id|name|picture|picture of the whole skin"
+#include "looks_list.h"
+#define ML_LIST_HEAD LOOKS_LIST_VERSION "hero|piece|look id|name|picture|picture of the whole skin"
 static void ml_text(uint32_t id, char *out, size_t n) {
     uint8_t *s = NULL;
     out[0] = 0;
@@ -593,6 +598,73 @@ static void ml_npc_make(void) {                  /* main thread, once the packs 
     for (int i = 0; i < g_ml_npc_n; i++) ns += g_ml_npc[i].soldier;
     conlog("~ looks: Breach characters: %d looks, soldiers: %d looks", g_ml_npc_n - ns, ns);
 }
+/* The soldiers' weapons (2027-01-01). They hold accessories, heroes hold weapons of three parts, each with a model for the right (+0x128) and for the left hand (+0x130). So each soldier's weapon gets
+ * parts of its own: a copy of a hero's part with the soldier's models, under ids of its own like the looks above, one for each of the three places (any of them can be chosen alone). As a whole weapon it
+ * is the first part, and the other two are empty. */
+#include "looks_weapons.h"
+#define ML_SW_N (int)(sizeof(g_ml_soldier_weapons) / sizeof(g_ml_soldier_weapons[0]))
+#define ML_SW_ID(q, key) (0x5000000000ULL + ((uint64_t)(q) << 36) + (key))      /* q: the place, 0-2 */
+#define ML_SW_IS(id) ((id) >> 36 >= 5 && (id) >> 36 <= 7)
+static uint8_t g_ml_sw_here[sizeof(g_ml_soldier_weapons) / sizeof(g_ml_soldier_weapons[0])];
+static uint64_t ml_sw_key(int i) { return g_ml_soldier_weapons[i].right ? g_ml_soldier_weapons[i].right : g_ml_soldier_weapons[i].left; }
+/* the three parts of some hero's weapon, to copy */
+static int ml_sw_templates(uint8_t **t) {
+    uint8_t *hs = *(uint8_t **)(g_game_base + 0x0436A660);
+    uint32_t n = rd_ok(hs, 0xE8) ? *(uint32_t *)(hs + 0xE0) & 0x3FFF : 0;
+    uint8_t **hh = n ? *(uint8_t ***)(hs + 0xD8) : NULL;
+    for (uint32_t i = 0; i < n && rd_ok(hh, 8 * n); i++) {
+        uint8_t *hero = ml_obj(hh[i]);
+        uint32_t np = rd_ok(hero, 0x80) ? *(uint32_t *)(hero + 0x68) & 0x3FFF : 0;
+        uint8_t **pk = np ? *(uint8_t ***)(hero + 0x60) : NULL;
+        for (uint32_t j = 0; j < np && rd_ok(pk, 8 * np); j++) {
+            uint8_t *pack = ml_obj(pk[j]);
+            uint32_t ns = rd_ok(pack, 0x158) ? *(uint32_t *)(pack + 0x38) & 0x3FFF : 0;
+            uint8_t **st = ns ? *(uint8_t ***)(pack + 0x30) : NULL;
+            for (uint32_t k = 0; k < ns && rd_ok(st, 8 * ns); k++) {
+                uint8_t *set = ml_obj(st[k]); int ok = rd_ok(set, 0x1B0);
+                for (int q = 0; q < 3 && ok; q++) { t[q] = *(uint8_t **)(set + 0x60 + 8 * q); ok = rd_ok(t[q], 0x148) && *(uint8_t **)t[q] == g_game_base + ML_RVA_WPART_VT && *(int *)(t[q] + 0x28) == 3 + q; }
+                if (ok) return 1;
+            }
+        }
+    }
+    return 0;
+}
+static uint8_t *ml_sw_part(uint8_t *like, uint64_t id, uint8_t *right, uint8_t *left) {
+    uint8_t *part = VirtualAlloc(NULL, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!part) return NULL;
+    memcpy(part, like, 0x148);
+    *(uint8_t **)(part + 0x128) = right; *(uint8_t **)(part + 0x130) = left;
+    *(uint32_t *)(part + 0x10) &= 0x1E000000;      /* (as in ml_npc_make) */
+    ((void (*)(void *, void *, uint64_t, uint32_t, char))(g_game_base + 0x0076B5A4))(*(void **)(g_game_base + 0x042BB870), part, id, 0xBC22C76F, 0);      /* GameplayActorWeaponPartDescriptor */
+    uint8_t *h = ((uint8_t *(*)(void *, uint64_t, void *))(g_game_base + 0x0076C7DC))(g_game_base + 0x03E85C60, id, part);
+    return rd_ok(h, 0x18) && ml_obj(h) == part ? part : NULL;
+}
+static uint8_t *ml_sw_model(uint64_t acc) {        /* the model (handle) of a soldier's weapon; NULL = not in this game */
+    uint8_t *a = acc ? ml_obj(((uint8_t *(*)(void *, uint64_t, uint64_t))(g_game_base + 0x0076C654))(g_game_base + 0x03E85C60, acc, 0)) : NULL, *m = rd_ok(a, 0x80) ? *(uint8_t **)(a + 0x68) : NULL;
+    return rd_ok(m, 0x18) && m != g_game_base + ML_RVA_NOTHING ? m : NULL;
+}
+static void ml_sw_make(void) {                     /* main thread, once the packs are loaded */
+    uint8_t *t[3], *none = ((uint8_t *(*)(void *, uint64_t, uint64_t))(g_game_base + 0x0076C654))(g_game_base + 0x03E85C60, ML_NO_MODEL, 0);
+    int n = 0;
+    if (!ml_sw_templates(t) || !rd_ok(none, 0x18)) { conlog("~ looks: soldiers' weapons: no hero's weapon to make them from"); return; }
+    if (!ml_sw_part(t[1], ML_SW_ID(1, ML_NO_MODEL), none, none) || !ml_sw_part(t[2], ML_SW_ID(2, ML_NO_MODEL), none, none)) { conlog("! looks: soldiers' weapons: the parts could not be registered"); return; }
+    for (int i = 0; i < ML_SW_N; i++) {
+        uint8_t *r = ml_sw_model(g_ml_soldier_weapons[i].right), *l = ml_sw_model(g_ml_soldier_weapons[i].left);
+        int ok = r || l;
+        for (int q = 0; q < 3 && ok; q++) ok = ml_sw_part(t[q], ML_SW_ID(q, ml_sw_key(i)), r ? r : none, l ? l : none) != NULL;
+        g_ml_sw_here[i] = (uint8_t)ok; n += ok;
+    }
+    conlog("~ looks: soldiers' weapons: %d of %d", n, ML_SW_N);
+}
+static void ml_list_sw(void) {
+    for (int i = 0; i < ML_SW_N; i++) {
+        if (!g_ml_sw_here[i]) continue;
+        uint64_t k = ml_sw_key(i);
+        fprintf(g_ml_f, "Soldiers|weapon|%llu|%s|0|0|%llu|%llu\n", (unsigned long long)ML_SW_ID(0, k), g_ml_soldier_weapons[i].name, (unsigned long long)ML_SW_ID(1, ML_NO_MODEL), (unsigned long long)ML_SW_ID(2, ML_NO_MODEL));
+        for (int q = 0; q < 3; q++) fprintf(g_ml_f, "Soldiers|%s|%llu|%s|0|0\n", g_ml_pieces[3 + q], (unsigned long long)ML_SW_ID(q, k), g_ml_soldier_weapons[i].name);
+        g_ml_lines += 3; g_ml_weapons++;
+    }
+}
 static void ml_npc_tick(void) {                  /* main thread */
     if (g_ml_npc_state == 2) return;
     if (!g_ml_npc_at) g_ml_npc_at = GetTickCount64();
@@ -603,6 +675,7 @@ static void ml_npc_tick(void) {                  /* main thread */
     if (waiting && GetTickCount64() - g_ml_npc_at < 90000) return;
     g_ml_npc_state = 2;
     ml_npc_make();
+    ml_sw_make();
 }
 static void ml_list_npc(void) {
     for (int i = 0; i < g_ml_npc_n; i++) {
@@ -662,6 +735,7 @@ static void ml_list_tick(void) {
     if (g_ml_list < (int)n) return;
     if (g_ml_npc_state < 2) return;             /* the Breach characters: still loading (90 s at most) */
     ml_list_npc();
+    ml_list_sw();
     char a[MAX_PATH], b[MAX_PATH];
     fclose(g_ml_f); g_ml_f = NULL; g_ml_list = -1;
     mod_file(a, "looks_list.tmp"); mod_file(b, "looks_list.txt");
@@ -759,6 +833,13 @@ static void looks_command(void *console, const char *a) {
             uint8_t *o = NULL, *set;
             for (int p = 3; p < ML_P && id && !o; p++) o = ml_part(id, p);
             if (!id && !fh_is_off(w[2])) goto usage;
+            if (o && ML_SW_IS(id)) {                 /* a soldier's: the first part, the others are empty */
+                g_ml_want[h][3] = (id & 0xFFFFFFFFFULL) + ML_SW_ID(0, 0); g_ml_want[h][4] = ML_SW_ID(1, ML_NO_MODEL); g_ml_want[h][5] = ML_SW_ID(2, ML_NO_MODEL);
+                ml_save(h);
+                snprintf(m, sizeof(m), "fh_looks: %s weapon: %s%s", g_ml_heroes[h].name, w[2], ml_on() || g_link_role == 2 ? "" : " (mixed looks is off: fh_looks 1)");
+                console_print(console, m);
+                return;
+            }
             set = o ? *(uint8_t **)(o + 0x20) : NULL;
             if (id && !rd_ok(set, 0x1B0)) { console_print(console, "fh_looks: that is not a weapon part, or not in this game"); return; }
             for (int q = 0; q < 3; q++) {

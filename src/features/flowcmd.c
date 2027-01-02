@@ -313,6 +313,45 @@ static void hook_SnapReport(uint8_t *mgr, uint32_t time, char a, char b) {
     }
     orig_SnapReport(mgr, time, a, b);
 }
+/* ... and every event of the fight that comes for a moment this PC has already closed: the game ends the match then (error 6-162, FUN_140bb16d8). FUN_140b9ee80 takes
+ * all events; a moment is closed when every fighter's owner has sent so far (+0x188 of a fighter), at the latest after 4.8 s (FUN_140b8a070). */
+typedef void (*pfn_SimEvent)(uint8_t *ses, uint32_t time, uint16_t n, uint32_t type, void *data, uint32_t p6, uint32_t p7, uint32_t peer);
+static pfn_SimEvent orig_SimEvent;
+static void hook_SimEvent(uint8_t *ses, uint32_t time, uint16_t n, uint32_t type, void *data, uint32_t p6, uint32_t p7, uint32_t peer) {
+    if (g_snap_report && rd_ok(ses, 0x8A0) && rd_ok(*(void **)(ses + 0x898), 0x18)) {
+        uint32_t closed = *(uint32_t *)(*(uint8_t **)(ses + 0x898) + 0x14);
+        if (closed != 0xFFFFFFFF && time < closed) {
+            uint8_t *m = *(uint8_t **)(ses + 0x880), **l = rd_ok(m, 0x820) ? *(uint8_t ***)(m + 0x810) : NULL;
+            uint32_t c = l ? *(uint32_t *)(m + 0x818) & 0x3fff : 0;
+            conlog("! late event: type %08x at %u from peer %u, closed up to %u, now %u, %u fighters", type, time, peer, closed, sim_seen(), c);
+            for (uint32_t i = 0; i < c && i < 40 && rd_ok(l, 8 * c); i++)
+                if (rd_ok(l[i], 0x198)) conlog("!  fighter %u: kind %u, state %u, since %u, sent up to %u", i, *(uint32_t *)(l[i] + 0x5C), *(uint32_t *)(l[i] + 0x190), *(uint32_t *)(l[i] + 0x180), *(uint32_t *)(l[i] + 0x188));
+        }
+    }
+    orig_SimEvent(ses, time, n, type, data, p6, p7, peer);
+}
+/* fh_lan report 1 also looks at the game's cache of its files (143e85eb0, filecache.cpp): the list of its 64 KB pages (first one +0x98, each 0x30 bytes: file, page, size, sum, .., +0x20 the one before,
+ * +0x28 the next, in up to four blocks of 1 MB at +0x150). Seen overwritten once (2027-01-02, crash at 65a8f3). Says after which part of the frame it is broken. */
+static int cache_bad(const uint8_t *e) {
+    uint8_t **b = (uint8_t **)(g_game_base + 0x3E85EB0 + 0x150);
+    for (int i = 0; i < 4; i++) if (b[i] && e >= b[i] && e < b[i] + 0x5555 * 0x30) return (e - b[i]) % 0x30 != 0;
+    return 1;
+}
+static void cache_check(const char *where) {
+    static int told;
+    if (!g_snap_report || told) return;
+    CRITICAL_SECTION *cs = (CRITICAL_SECTION *)(g_game_base + 0x3E85EB0 + 0xB8);
+    if (!TryEnterCriticalSection(cs)) return;
+    uint8_t *e = *(uint8_t **)(g_game_base + 0x3E85EB0 + 0x98), *was = NULL; int n = 0;
+    while (e && n < 200000 && !cache_bad(e)) { was = e; e = *(uint8_t **)(e + 0x28); n++; }
+    if (!e) for (e = *(uint8_t **)(g_game_base + 0x3E85EB0 + 0xA0), n = 0; e && n < 200000 && !cache_bad(e); n++) { was = e; e = *(uint8_t **)(e + 0x20); }
+    if (e) {
+        told = 1;
+        conlog("! file cache: broken after %s: entry %d %p goes to %p", where, n, (void *)was, (void *)e);
+        for (int k = -6; was && k < 9; k++) { const uint64_t *q = (const uint64_t *)(was + k * 0x20); if (rd_ok((void *)q, 0x20)) conlog("!  %p: %016llx %016llx %016llx %016llx", (void *)q, (unsigned long long)q[0], (unsigned long long)q[1], (unsigned long long)q[2], (unsigned long long)q[3]); }
+    }
+    LeaveCriticalSection(cs);
+}
 /* fh_pad <x> <y> [buttons, hex as in XINPUT_GAMEPAD] [ms] [left trigger 0-255] [right] [right stick x y]: sticks -100..100 */
 static void pad_command(void *console, const char *a) {
     int x = 0, y = 0, ms = 1000, lt = 0, rt = 0, rx = 0, ry = 0;
@@ -373,6 +412,8 @@ static void lan_command(void *console, const char *a) {
     } else if (!_stricmp(w, "report")) {         /* the game writes GameplaySimulationSnapshot*.xml when two PCs differ (FUN_140bfc0e8) */
         static const uint8_t e[] = { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x48, 0x89, 0x68, 0x10, 0x48, 0x89, 0x70, 0x18 };
         if (!orig_SnapReport) orig_SnapReport = (pfn_SnapReport)install_detour_to((void **)&orig_SnapReport, g_game_base + 0x00BFC0E8, e, sizeof(e), (void *)hook_SnapReport, "SnapReport");
+        static const uint8_t v2e[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18 };
+        if (!orig_SimEvent) orig_SimEvent = (pfn_SimEvent)install_detour_to((void **)&orig_SimEvent, g_game_base + 0x00B9EE80, v2e, sizeof(v2e), (void *)hook_SimEvent, "SimEvent");
         InterlockedExchange(&g_snap_report, v != 0);
         *(uint8_t *)(g_game_base + 0x046324BC) = v != 0;
         console_print(console, v ? "fh_lan report: the game writes its reports" : "fh_lan report: off");

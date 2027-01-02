@@ -299,6 +299,7 @@ static void dl_drop_tick(void) {
     conlog("~ fh_loadset: %d character(s) and what came with them let go (%ld objects)", chars, (long)g_dl_kept_n);
     g_dl_drop_at = 0; g_dl_kept_n = 0; at = 0; chars = 0;
 }
+static int dl_waiting(void) { int n = 0; for (int i = 0; i < g_dl_n; i++) n += g_dl[i].id && !g_dl[i].state; return n; }      /* how many are still on their way (moves/moves.c) */
 static int dl_load_all(uint64_t id) { if (g_dl_drop_at) return 0; g_dl_all = 1; int r = dl_load(id); g_dl_all = 0; return r; }   /* and everything it links to */
 /* an object that is not the head of a file: the head is loaded, the object in it is kept with all it links to. Its request is found by the head's id and its own (inner) */
 static int dl_load_inner(uint64_t head, uint64_t id) { g_dl_inner = id; int r = dl_load_all(head); g_dl_inner = 0; return r; }

@@ -582,7 +582,6 @@ static void prop_change(struct prop *p, LONG what) {
  * The context comes from the smallest file that has it; its moves are fetched like the effect does it (FUN_14120cd2c, given back with FUN_14120cde8). */
 #define SPIKE_DEATH 0xd2e31d3cULL
 #define SPIKE_FILE 0x165926f1dULL
-#define SPIKE_KILL 7.0f                            /* the event's value, which a kill doesn't use */
 static uint8_t *volatile g_spike_ov;               /* the context, its moves asked for */
 /* Fire: a GP_INT_FireDamageVolume of the maps does two things to who comes in (its targeting's EnterEffects): the modifier Modifier_Generic_FireDamageOverTime (flames on him, FUN_1419c42e0) and the
  * move HitReaction_Fire_Custom of the context IO_Trap_Fire (FUN_1419c0178). The same way: a match event with the value 8 (both) or 9 (he is still in it: the modifier again). */
@@ -1464,7 +1463,22 @@ static int prop_climbed(const struct prop *p) {    /* somebody is on this ladder
     }
     return 0;
 }
+/* a fire's own area, as on the maps: a cylinder (GameplaySimulationZone of its targeting settings, +0xB18 +0x38: +0x10 how high, +0x14 the radius, +0x68 where it begins). 0 = it has none */
+static int fire_area(const struct prop *p, float *r, float *lo, float *hi) {
+    uint8_t **c = rd_ok(p->ent, 0x100) ? *(uint8_t ***)(p->ent + 0xF0) : NULL;
+    int n = c ? *(int *)(p->ent + 0xF8) & 0x3fff : 0;
+    for (int i = 0; rd_ok(c, 8 * (size_t)n) && i < n; i++) {
+        if (!rd_ok(c[i], 0x10F0) || *(uint8_t **)c[i] != g_game_base + BRK_IO) continue;
+        const uint8_t *z = *(uint8_t **)(c[i] + 0xB18 + 0x38);
+        if (!rd_ok(z, 0x80) || *(int *)(z + 0x70) != 2) return 0;
+        *r = *(float *)(z + 0x14) * p->scale; *lo = *(float *)(z + 0x68) * p->scale; *hi = *lo + *(float *)(z + 0x10) * p->scale;
+        return *r > 0.1f && *r < 50 && *hi > *lo;
+    }
+    return 0;
+}
 static int hazard_in(const struct prop *p, const fhu_player_info *o, float more) {       /* he stands in it, or closer than <more> metres to it */
+    float r, lo, hi;
+    if (p->want == FHU_PROP_FIRE && fire_area(p, &r, &lo, &hi)) return hypotf(o->x - p->x, o->y - p->y) < r && o->z - p->z > lo && o->z - p->z < hi;
     float b[6], h = p->heading * 0.0174533f, dx = o->x - p->x, dy = o->y - p->y, x = dx * cosf(h) - dy * sinf(h), y = dx * sinf(h) + dy * cosf(h), z = o->z - p->z, s = p->scale;
     turn_box(0, p->pitch, p->roll, p->model, b);
     if (z < -1.5f || z > fmaxf(1.5f, b[5] * s)) return 0;

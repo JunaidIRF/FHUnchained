@@ -77,7 +77,8 @@ static void brk_tick(void) {                       /* main thread, every frame *
         } else if (!p->solid) {                    /* it is out of the fight now, on all PCs */
             if (!p->down) { p->down = now ? now : 1; brk_show(p, 0); }
             const float t = (now - p->down) * 0.001f;
-            if (t < 1.5f) brk_at(p, 0, 0, -4.9f * t * t); else if (!p->hid) brk_models(p, 0);      /* it falls. (The game's ice has moves of its own for its pieces, played by the fight) */
+            /* the game's ice: its last stage has hidden the slab, the edge stays as on the map, the splash is the stage's effect. Everything else falls */
+            if (!brk_object(p)) { if (t < 1.5f) brk_at(p, 0, 0, -4.9f * t * t); else if (!p->hid) brk_models(p, 0); }
             if (g_link_role != 2 && now - p->down > BRK_GONE_MS && !p->moved && !back_near(i)) { brk_whole(p); prop_change(p, 3); conlog("~ props: %d %s is whole again", p->num, p->name); }
         }
     }

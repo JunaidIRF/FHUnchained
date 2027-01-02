@@ -27,6 +27,22 @@ static uint64_t game_add(uint8_t *l, uint8_t *hit, uint8_t *t, uint64_t a, uint3
     if (!found) { uint8_t *e = l + 16 * l[0x60]; *(uint64_t *)e = g_id; *(uint32_t *)(e + 8) = now; *(uint32_t *)(e + 12) = 0x7FF6; l[0x60]++; }
     return 1;
 }
+static int g_released, g_down;
+static void fake_release(void *o) { (void)o; g_released++; }
+static uint32_t fake_down(uint8_t *c) { (void)c; g_down++; return 0; }
+static int test_amd(void) {                                    /* two AMD chips: the second interface was never set */
+    static void *vt[2] = { NULL, (void *)fake_release }; static void **obj = vt; uint8_t c[0x80];
+    uint8_t *f = g_game_base + 0xA8ACD0; memcpy(f, "\x48\xB8", 2); *(void **)(f + 2) = (void *)fake_down; memcpy(f + 10, "\xFF\xE0", 2);      /* mov rax,fake_down / jmp rax */
+    for (int k = 0; k < 4; k++) {
+        memset(c, 0, sizeof(c)); g_released = g_down = 0;
+        if (k & 1) *(void **)(c + 0x70) = &obj;
+        if (k & 2) *(void **)(c + 0x78) = &obj;
+        hook_AmdDown(c);
+        if (g_released != (k & 1) + (k >> 1) || g_down != 1 || *(void **)(c + 0x70) || *(void **)(c + 0x78)) { printf("FAIL  AMD case %d: released %d, down %d\n", k, g_released, g_down); return 1; }
+    }
+    hook_AmdDown(NULL);
+    return g_down != 1;
+}
 int main(void) {
     /* a fake game page: the "is this a fighter" function at +0x1525CA8 = mov rax,rcx / ret */
     g_game_base = VirtualAlloc(NULL, 0x1600000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
@@ -34,7 +50,7 @@ int main(void) {
     static uint8_t handle[0x20], hit[0x100];
     *(uint32_t *)(handle + 0x10) = 0x100000; *(void **)(handle + 8) = g_actor; *(void **)(hit + 0x98) = handle;
     orig_RevengeAdd = game_add;
-    int bad = 0, without = 0;
+    int bad = test_amd(), without = 0;
     for (int run = 0; run < 2; run++) {                         /* 0 = the game alone (must break), 1 = with the guard */
         srand(7);
         uint8_t st[0x68 + 64]; memset(st, 0, sizeof(st)); memset(st + 0x61, 0xEE, sizeof(st) - 0x61);

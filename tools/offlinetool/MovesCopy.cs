@@ -120,8 +120,11 @@ partial class MovesPage
 
     // the whole move: one line for the move (and one for its out-of-stamina twin, see CopyDialog); the earlier changes
     // of the move go, they would do nothing while it is replaced
+    class WholeOpt { public bool Own = true, OwnChains, React; public string Voice = ""; public Hero Only; }     // Own: a private copy; Only: another hero who has this one's whole moveset
+    WholeOpt whole = new WholeOpt();
     List<CopyStep> PlanReplace(Mv dst, Mv src, Hero srcHero, List<string> notes)
     {
+        var o = whole;
         var steps = new List<CopyStep>();
         string hero = CurHero.Name;
         if (dst.Id == src.Id) return steps;
@@ -129,18 +132,26 @@ partial class MovesPage
         foreach (var r in Recoveries(dst)) ids.Add(r.Id);
         HashSet<string> hs;
         bool ownAb = dst.Ab.Length > 0 && (!abHeroes.TryGetValue(dst.Ab, out hs) || hs.Count <= 1) && CurHero.Own.Count(i => moves.ContainsKey(i) && moves[i].Ab == dst.Ab) <= 1;
-        var old = eff.Keys.Concat(pending.Keys).Where(k => { var p = k.Split('|'); return p[0] == "ability" ? ownAb && p[1] == dst.Ab : ids.Contains(p[1]); }).Distinct().ToList();
+        var old = eff.Keys.Concat(pending.Keys).Where(k => { var p = k.Split('|'); if (IsCopyId(p[1])) return BaseId(p[1]) == (o.Only == null ? dst.Id : BaseId(Current("rfor|" + dst.Id + "|" + o.Only.RootSet) ?? "0")); if (o.Only != null) return p[0] == "rfor" && p[1] == dst.Id && p[2] == o.Only.RootSet; if (p[0] == "rfor") return false; return p[0] == "ability" ? ownAb && p[1] == dst.Ab : ids.Contains(p[1]); }).Distinct().ToList();
         if (old.Count > 0)
             steps.Add(new CopyStep { Text = "earlier changes of this move and its recoveries are removed (" + old.Count + ")", Apply = delegate {
                 foreach (var k in old) { if (eff.ContainsKey(k)) pending[k] = new Pend { Val = null, Hero = hero }; else pending.Remove(k); } } });
         string id = src.Id;
-        steps.Add(new CopyStep { Text = dst.Name + " is now " + srcHero.Name + "'s " + src.Name + ": its movement, hit, what it does to the target, armor, timing, recoveries and follow-ups",
-                                 Apply = delegate { SetKey(ReplKey(dst.Id), null, id); } });
+        steps.Add(new CopyStep { Text = dst.Name + " is now " + srcHero.Name + "'s " + src.Name + ": its movement, hit, what it does to the target, armor, timing and recoveries" + (o.Only != null ? ", only for " + o.Only.Name : ""),
+                                 Apply = delegate {
+                                     string was = o.Only != null ? Current("rfor|" + dst.Id + "|" + o.Only.RootSet) : null, cid = o.Only == null ? CopyId(dst.Id) : IsCopyId(was) ? was : FreeCopyId();
+                                     if (o.Own) SetKey(CopyKey(cid), "", id + (o.OwnChains ? " chain " + dst.Id : "") + (o.React ? " react" : ""), true);
+                                     if (o.Only != null) SetKey("rfor|" + dst.Id + "|" + o.Only.RootSet, "", o.Own ? cid : id, true); else SetKey(ReplKey(dst.Id), null, o.Own ? cid : id);
+                                     if (o.Voice.Length > 0) SetKey("voice|" + (o.Own ? cid : id) + "|say", "", o.Voice, true);
+                                 } });
+        if (o.Own) steps.Add(new CopyStep { Text = o.OwnChains ? "after it: " + hero + "'s own follow-ups, as after " + dst.Name : "after it: " + srcHero.Name + "'s follow-ups, until the fighter is back in stance", Apply = delegate { } });
+        if (o.Own && o.React) steps.Add(new CopyStep { Text = "hit during it: also what only " + srcHero.Name + " does then (a counter, say)", Apply = delegate { } });
+        if (o.Voice.Length > 0) steps.Add(new CopyStep { Text = "voice: " + (o.Voice == "off" ? "silent" : o.Voice == "other" ? "a shout of " + srcHero.Name : "a shout of " + hero), Apply = delegate { } });
         notes.Add("The button and the conditions to start it stay " + hero + "'s.");
         if (dst.Ab.Length > 0 && !ownAb && eff.Keys.Concat(pending.Keys).Any(k => k.StartsWith("ability|" + dst.Ab + "|") && Current(k) != null))
             notes.Add("The attack values you changed earlier on " + dst.Name + " (damage...) also belong to other moves, e.g. its version without lock-on: they stay. Set them back in the list if you don't want them.");
-        if (srcHero.Name != hero) notes.Add("Combos after it go on with " + srcHero.Name + "'s attacks, until the fighter is back in stance.");
-        notes.Add("Changes made to " + srcHero.Name + "'s " + src.Name + " count here too (it is the same move).");
+        if (!o.Own && srcHero.Name != hero) notes.Add("Combos after it go on with " + srcHero.Name + "'s attacks, until the fighter is back in stance.");
+        notes.Add(o.Own ? "It has values of its own: change them in this row of the list. " + srcHero.Name + "'s move stays as it is." : "It is the same move as " + srcHero.Name + "'s: changes made to " + src.Name + " count for both.");
         return steps;
     }
 
@@ -229,8 +240,18 @@ partial class MovesPage
         cWhat.SelectedIndex = 0;
         var chkAtt = new CheckBox { Text = "Attacks only", AutoSize = true, Margin = new Padding(12, 5, 3, 0) };      // (a whole move can be any move: stances, dodges, blocks, counters ..)
         top.Controls.AddRange(new Control[] { UI.L("Copy from hero:"), cHeroSrc, UI.L("Search:"), tS, UI.L("What to copy:"), cWhat, chkOos, chkAtt });
+        whole = new WholeOpt();
+        var only = SetHero != null ? new List<Hero> { me } : new List<Hero>();      // (the list is another hero's then)
+        var opt = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 0, 6, 6) };
+        var oOwn = new CheckBox { Text = "Values of its own", AutoSize = true, Checked = true, Margin = new Padding(3, 5, 12, 0) };
+        var oAfter = UI.Combo(false, "the other hero's follow-ups", me.Name + "'s own follow-ups"); oAfter.Width = 190; oAfter.SelectedIndex = 0;
+        var oHit = UI.Combo(false, me.Name + "'s reactions", "also the other hero's (counters)"); oHit.Width = 200; oHit.SelectedIndex = 0;
+        var oVoice = UI.Combo(false, "as the game has it", "the other hero shouts", me.Name + " shouts", "silent"); oVoice.Width = 150; oVoice.SelectedIndex = 0;
+        opt.Controls.AddRange(new Control[] { oOwn, UI.L("After it:"), oAfter, UI.L("When hit in it:"), oHit, UI.L("Voice:"), oVoice });
+        var oOnly = new CheckBox { Text = only.Count > 0 ? "Only for " + only[0].Name : "", AutoSize = true, Checked = only.Count > 0, Visible = only.Count > 0, Enabled = false, Margin = new Padding(12, 5, 3, 0) };
+        opt.Controls.Add(oOnly);
         var lst = new ListBox { Dock = DockStyle.Left, Width = 500, IntegralHeight = false };
-        var prev = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 9f) };
+        var prev = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, TabStop = false, ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 9f) };
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(6) };
         var bCopy = UI.B("Copy (then Save to keep it)", null); var bCancel = UI.B("Cancel", delegate { dlg.Close(); });
         bottom.Controls.AddRange(new Control[] { bCopy, bCancel });
@@ -238,7 +259,7 @@ partial class MovesPage
             "The whole move: your hero does the other hero's real move. The other choices keep your move and only give it the other one's " +
             "numbers, timing or animation; for those the list shows how many of the other move's recoveries and windows your move can take. " +
             "The changes show in orange in the list; Save writes them like any other change." };
-        dlg.Controls.Add(prev); dlg.Controls.Add(lst); dlg.Controls.Add(top); dlg.Controls.Add(info); dlg.Controls.Add(bottom);
+        dlg.Controls.Add(prev); dlg.Controls.Add(lst); dlg.Controls.Add(opt); dlg.Controls.Add(top); dlg.Controls.Add(info); dlg.Controls.Add(bottom);
 
         List<Mv> srcMoves = new List<Mv>();
         Action fillList = delegate {
@@ -294,9 +315,21 @@ partial class MovesPage
         tS.TextChanged += delegate { fillList(); preview(); };
         lst.SelectedIndexChanged += delegate { preview(); };
         chkOos.CheckedChanged += delegate { preview(); };
+        EventHandler opts = delegate {
+            whole.Own = oOwn.Checked; oAfter.Enabled = oHit.Enabled = oOwn.Checked; whole.OwnChains = oAfter.SelectedIndex == 1; whole.React = oHit.SelectedIndex == 1;
+            whole.Voice = new[] { "", "other", "shout", "off" }[oVoice.SelectedIndex]; whole.Only = oOnly.Checked && only.Count > 0 ? only[0] : null; preview();
+        };
+        oOwn.CheckedChanged += opts; oAfter.SelectedIndexChanged += opts; oHit.SelectedIndexChanged += opts; oVoice.SelectedIndexChanged += opts; oOnly.CheckedChanged += opts;
+        whole.Only = only.FirstOrDefault();
+        if (Current(ReplKey(dst.Id)) != null || only.Count > 0 && Current("rfor|" + dst.Id + "|" + only[0].RootSet) != null)
+            bottom.Controls.Add(UI.B("Its own move again", delegate {
+                var d2 = OosTwin(dst, me.Own.Concat(me.Shared));
+                foreach (var d in new[] { dst, d2 }) if (d != null) { string w = only.Count > 0 ? Current("rfor|" + d.Id + "|" + only[0].RootSet) : null; Drop(CopyKeys(w != null ? BaseId(w) : d.Id)); Drop(new[] { ReplKey(d.Id) }.Concat(only.Select(h => "rfor|" + d.Id + "|" + h.RootSet)).Where(k => Current(k) != null)); }
+                MainForm.Instance.Log("Moves: " + dst.Name + " is the hero's own move again. Save to keep it."); dlg.Close(); Fill();
+            }));
         EventHandler again = delegate {
             Mv keep = lst.SelectedIndex >= 0 ? srcMoves[lst.SelectedIndex] : null;
-            chkAtt.Enabled = cWhat.SelectedIndex == 0; fillList();
+            chkAtt.Enabled = cWhat.SelectedIndex == 0; opt.Visible = cWhat.SelectedIndex == 0; fillList();
             int at = srcMoves.IndexOf(keep); if (at >= 0) lst.SelectedIndex = at;
             preview();
         };

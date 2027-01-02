@@ -142,8 +142,8 @@ static void md_pass(void) {
         g_md[i].seen = fx && md_wanted(*(uint64_t *)(g_md[i].node + 0x18), f);
         if (g_md[i].seen) *(volatile uint32_t *)(g_md[i].b->timing + 0x10) = *(uint32_t *)(g_md[i].node + 0x2F0);   /* speed / length edits */
     }
-    for (unsigned h = 0; fx && h < MV_SET; h++) {
-        uint8_t *n = g_mv_nodes[h];
+    for (unsigned h = 0; fx && h < g_mvs_n; h++) {
+        uint8_t *n = g_mv_nodes[g_mvs[h]];
         if (!n || n == MV_TOMB || *(uint8_t **)n != g_game_base + MV_RVA_NODE_VT || !md_wanted(*(uint64_t *)(n + 0x18), f)) continue;
         LONG i = 0;
         while (i < g_md_n && g_md[i].node != n) i++;

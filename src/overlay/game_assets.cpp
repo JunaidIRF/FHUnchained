@@ -436,6 +436,7 @@ bool look_pic(const std::vector<uint8_t> &d, Pic &p) {
 }
 
 DWORD WINAPI LookThread(LPVOID) {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);      // a match may be on: the fight comes first
     while (!g_ready) Sleep(50);                                      // the key table and the unpacker are set up there
     wchar_t dir[MAX_PATH];
     GetModuleFileNameW(nullptr, dir, MAX_PATH);
@@ -500,17 +501,25 @@ const std::vector<unsigned char> *ga_font(int i) {
 }
 bool ga_loaded(void) { return g_ready != 0; }
 
+static void look_start(void) {
+    static volatile LONG once;
+    if (InterlockedExchange(&once, 1)) return;
+    InitializeCriticalSection(&g_look_cs);
+    g_look_ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HANDLE t = CreateThread(nullptr, 0, LookThread, nullptr, 0, nullptr);
+    if (t) CloseHandle(t);
+    InterlockedExchange(&g_look_init, 1);
+}
+// any thread: a match with a game mode begins to load. Where the pictures of its cards are is looked up now and not when the first card comes: that reads the tables of 216 archives, a second or two, and
+// in survival it was the moment in which new enemies were loaded: the host of a LAN match stood still for it, and the match ended (2027-01-01)
+extern "C" void ga_look_prepare(void) { if (g_started) look_start(); }
+
 // the picture of a look (its id in looks_list.txt); null while it is read or when there is none (*none = true)
 ID3D11ShaderResourceView *ga_look(uint64_t id, ID3D11Device *dev, int *w, int *h, bool *none) {
     if (none) *none = !id;
     if (!id || !ga_device(dev)) return nullptr;
-    if (!g_look_init) {
-        g_look_init = 1;
-        InitializeCriticalSection(&g_look_cs);
-        g_look_ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        HANDLE t = CreateThread(nullptr, 0, LookThread, nullptr, 0, nullptr);
-        if (t) CloseHandle(t);
-    }
+    look_start();
+    if (!g_look_init) return nullptr;
     EnterCriticalSection(&g_look_cs);
     std::vector<std::pair<uint64_t, Pic *>> done;
     done.swap(g_look_done);

@@ -100,6 +100,9 @@ static void mv_anim_node_dying(uint8_t *node) {
     ReleaseSRWLockExclusive(&g_mva_lock);
 }
 /* one pass (from moves_tick): install the wanted copies on every loaded dst node, restore the rest */
+static uint64_t mvc_set_of(uint64_t move);            /* movecopy.c */
+static int mvc_gate_src(uint64_t src, uint64_t *set);
+static int mvc_move_here(uint64_t move);
 static int mv_anim_pass(void) {
     static struct mv_anim want[MV_ANIMS];
     int nw = 0, changed = 0;
@@ -115,9 +118,12 @@ static int mv_anim_pass(void) {
     memcpy(g_mva_cur, want, sizeof(want[0]) * nw); g_mva_cur_n = nw;
     if (!nw && !g_mva_inst_n) return 0;
     uint8_t *srch[MV_ANIMS] = { 0 };
+    static uint64_t gs[MV_ANIMS]; static uint8_t gk[MV_ANIMS], here[MV_ANIMS];
+    memset(here, 0, sizeof(here));
+    for (int j = 0; j < nw; j++) gk[j] = (uint8_t)mvc_gate_src(want[j].src, &gs[j]);      /* LAN: movegate.c */
     AcquireSRWLockShared(&g_mv_set_lock);
-    for (unsigned k = 0; k < MV_SET; k++) {                 /* the src groups */
-        uint8_t *n = g_mv_nodes[k];
+    for (unsigned k = 0; k < g_mvs_n; k++) {                 /* the src groups */
+        uint8_t *n = g_mv_nodes[g_mvs[k]];
         if (!n || n == MV_TOMB || *(uint8_t **)n != g_game_base + MV_RVA_NODE_VT) continue;
         uint64_t id = *(uint64_t *)(n + 0x18);
         for (int j = 0; j < nw; j++)
@@ -125,12 +131,15 @@ static int mv_anim_pass(void) {
     }
     AcquireSRWLockExclusive(&g_mva_lock);
     for (int i = 0; i < g_mva_inst_n; i++) g_mva_inst[i].seen = 0;
-    for (unsigned k = 0; k < MV_SET; k++) {                 /* the dst nodes */
-        uint8_t *n = g_mv_nodes[k];
+    for (unsigned k = 0; k < g_mvs_n; k++) {                 /* the dst nodes */
+        uint8_t *n = g_mv_nodes[g_mvs[k]];
         if (!n || n == MV_TOMB || *(uint8_t **)n != g_game_base + MV_RVA_NODE_VT) continue;
         uint64_t id = *(uint64_t *)(n + 0x18);
         for (int j = 0; j < nw; j++) {
-            if (want[j].dst != id || !srch[j]) continue;
+            if (want[j].dst != id) continue;
+            here[j] = 1;
+            int g = gk[j] ? mvg_want(mvc_set_of(id) ^ MVG_ANIMS, gs[j] ^ MVG_ANIMS, srch[j] != NULL, 0) : 0;
+            if (!srch[j] || !mvg_open_now(g)) continue;
             int i = 0;
             while (i < g_mva_inst_n && g_mva_inst[i].node != n) i++;
             if (i < g_mva_inst_n) {                          /* installed already: the src handle may differ */
@@ -159,7 +168,7 @@ static int mv_anim_pass(void) {
     ReleaseSRWLockShared(&g_mv_set_lock);
     if (changed) conlog("~ moves: %d animation cop(ies) wanted, %d installed on loaded moves (%d change(s))", nw, inst, changed);
     uint64_t miss[MV_ANIMS]; int nm = 0;               /* src hero not in the match: load his moves + animations */
-    for (int j = 0; j < nw; j++) if (!srch[j]) miss[nm++] = want[j].src;
+    for (int j = 0; j < nw; j++) if (!srch[j] && here[j] && mvc_move_here(want[j].dst)) miss[nm++] = want[j].src;
     mva_load_heroes(miss, nm);                         /* (moveapi.c; outside the locks: loading may add nodes) */
     return changed;
 }

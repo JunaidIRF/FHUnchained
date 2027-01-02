@@ -1,0 +1,30 @@
+r"""live_add.py [running]: added buttons (src/moves/movelink.c "add"): another hero's move on a button in a dodge, in a recovery, standing."""
+from live_copy import *
+match(); H = hero()
+if not ck(H == 'Warden', 'Warden (%s)' % H): finish('live_add.txt')
+name = lambda h, n: next(v for v, o in OWN.items() if o == h and DB['%x' % v]['n'] == n)
+KICK = name('Shinobi', 'Attacks_Kick_Dodge_Right_Strike'); KEN = name('Kensei', 'Attack_TH_Strike'); RH = own(H, 'Attack_RH_Strike')
+REC = name(H, 'Attack_RH_BadBlocked'); DODGES = [v for v, o in OWN.items() if o == H and DB['%x' % v]['g'] == 'Dodge_Duel']
+IDLE = name(H, 'IdleCombat')
+say('kick %x kensei %x idle %x dodges %s' % (KICK, KEN, IDLE, [nm(v) for v in DODGES]))
+def go(ls):
+    pos = G.log_size()
+    for l in ls: run('fh_move ' + l)
+    try: say('   ', G.wait_log(r'moves: \d+ added link.* [1-9]\d* installed', 60, since=pos)[:200])
+    except Exception as e: say(e)
+    time.sleep(6)
+    for l in G.log_since(pos):
+        if 'moves:' in l or '! ' in l: say('   ', l[:200])
+s0 = press('dodge 2, wait 10, guardbreak 4'); say('    before: ', [nm(v) for v in s0])
+go(['add %x %x guardbreak 6 20' % (d, KICK) for d in DODGES])
+for w in (4, 10, 14): s = press('dodge 2, wait %d, guardbreak 4' % w); ck(KICK in s, 'dodge, guardbreak after %d: the kick' % w)
+s = press('dodge 2, wait 10, light t 4'); ck(KICK not in s, 'dodge, light: not the kick')
+run('fh_move links %x' % DODGES[0])
+go(['add %x %x light 0 20' % (REC, KEN)])
+s = press('heavy r 2, wait 30, light r 4'); ck(KEN in s, 'right heavy, blocked, light: Kensei\'s top heavy')
+go(['add %x %x feint' % (IDLE, KICK)])
+s = press('feint 3'); ck(KICK in s, 'standing, feint: the kick')
+s = press('heavy r 2'); ck(RH in s, 'standing, heavy: his own')
+for l in ['unadd %x %x guardbreak' % (d, KICK) for d in DODGES] + ['unadd %x %x light' % (REC, KEN), 'unadd %x %x feint' % (IDLE, KICK)]: run('fh_move ' + l)
+time.sleep(2.5); s = press('dodge 2, wait 10, guardbreak 4'); ck(KICK not in s, 'taken away: no kick')
+run('fh_input off'); ck(bool(G.pid()), 'game running'); finish('live_add.txt')

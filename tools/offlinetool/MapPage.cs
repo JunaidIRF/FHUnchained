@@ -121,7 +121,7 @@ class MapPage : TabPage
         if (n.StartsWith("GP_INT_") && n.Contains("Spike")) return 2;       // the game's own spike traps
         if (n.StartsWith("GP_INT_") && !n.Contains("_Spear") && !n.Contains("Broken") && !n.Contains("Contents") && !n.Contains("Cauldron") && new[] { "Ballista", "Lever", "PitCover" }.Any(n.Contains)) return 6;      // the game's own things to use
         if (n.Contains("BreakableIce")) return 5;                           // the ice of Ice Brawlers
-        return n.StartsWith("GP_INT_FireDamageVolume") ? 3 : 1;             // and its fires
+        return n.Contains("GP_INT_") && (n.Contains("FireDamageVolume") || (n.Contains("FirePropagation") && !n.Contains("_Oil"))) ? 3 : 1;             // and its fires
     }
     static bool IsTrap(string n)                                     // the spike traps and fires that do all they do on the maps
     {

@@ -7,7 +7,7 @@ struct lc_list { uint32_t dll; int n; struct { char name[28]; uint32_t crc; } m[
 static struct lc_list g_lc_own;
 static char g_lc_text[200];                        /* what differs, "" = nothing */
 static volatile LONG g_lc_new, g_lc_shown;         /* a new text; the round's start already showed it */
-static volatile ULONGLONG g_lc_until;
+static volatile ULONGLONG g_lc_until, g_lc_keep;     /* keep: shown until then without a session, too */
 static uint32_t lc_crc(const uint8_t *p, size_t n, uint32_t c) {
     c = ~c;
     while (n--) { c ^= *p++; for (int k = 0; k < 8; k++) c = c >> 1 ^ (0xEDB88320u & (0u - (c & 1))); }
@@ -63,9 +63,15 @@ static void lc_recv(const char *t) {               /* link thread */
     InterlockedExchange(&g_lc_shown, 0);
     if (out[0]) InterlockedExchange(&g_lc_new, 1);
 }
+static uint32_t lc_version(void) { return g_lc_own.dll; }
+static void lc_notice(const char *t) {             /* any thread: shown for 15 s, also in the menu (diffver.c) */
+    snprintf(g_lc_text, sizeof(g_lc_text), "%s", t);
+    InterlockedExchange(&g_lc_shown, 1); InterlockedExchange(&g_lc_new, 1);
+    g_lc_until = GetTickCount64() + 15000; g_lc_keep = g_lc_until;
+}
 static void lc_tick(void) {                        /* main thread */
     if (InterlockedExchange(&g_lc_new, 0)) { conlog("! %s", g_lc_text); if (g_console_obj) console_print(g_console_obj, g_lc_text); }
-    if (!g_link_role) { g_lc_text[0] = 0; g_lc_until = 0; }
+    if (!g_link_role) { if (GetTickCount64() >= g_lc_keep) { g_lc_text[0] = 0; g_lc_until = 0; } }
     else if (g_lc_text[0] && mods_in_match() && !InterlockedExchange(&g_lc_shown, 1)) g_lc_until = GetTickCount64() + 15000;
 }
 /* for the overlay: the text to show now (0 = none) */

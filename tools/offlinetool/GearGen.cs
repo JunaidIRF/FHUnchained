@@ -269,7 +269,7 @@ static class GearGen
     static string Root, Analysis, OutPath, StatePath, HeroesPath, IniPath, EquipPath, SavePath;
     const int LegendaryBase = 25;
     const int OcPerPerk = 2;
-    const int MaxReputation = 99, MaxHeroLevel = 20;
+    const int MaxReputation = 99, MaxHeroLevel = 20, MaxPieces = 30;
     const string Cache = @"C:\ProgramData\For Honor Data\download\bazaar\public";
     static readonly string[] Slots = { "Slot_Head", "Slot_Arms", "Slot_Body", "Slot_Weapon1", "Slot_Weapon2", "Slot_Weapon3" };
     static readonly string[][] Pieces = { new[] { "helm", "Slot_Head" }, new[] { "arms", "Slot_Arms" }, new[] { "chest", "Slot_Body" },
@@ -326,6 +326,11 @@ static class GearGen
 ";   (pieces: helm, chest, arms, weapon1, weapon2, weapon3)\n" +
 ";   helm.perks = 1,4   this piece's 2 perks (perk rows); the first gets the bigger value\n" +
 ";                      (290) when the game has such a bundle. gear_report.txt shows the points.\n" +
+";\n" +
+"; More than one of each part, to choose from on the gear screen:\n" +
+";   pieces = 4         4 of each part (1-30); one part only: helm.pieces = 4\n" +
+";   helm.2.look = 7    the second helm; also level, rarity, overcraft, gearlevel, perks\n" +
+";                      (not set: as the first one, with the look of its number)\n" +
 ";\n" +
 ";   dev_gear   = 0 | 1   ([all] only) 1 = also the dev 'Generate All Gear Locally' pieces\n" +
 ";                      (every look as a level 1 Common piece, all heroes)\n" +
@@ -728,7 +733,7 @@ static class GearGen
     // ------------------------------------------------ main
     class Built
     {
-        public int S; public string Piece, RName, Template, BundleName; public int MaxOc, Look;
+        public int S, No; public string Piece, RName, Template, BundleName; public int MaxOc, Look;
         public List<string> Visuals; public List<Tuple<string, int, long>> SlotsL; public int[] Maxs, Cur, Ocs;
     }
 
@@ -894,12 +899,23 @@ static class GearGen
                     heroPerks[kv.Key] = long.Parse(KeysOf(kv.Value).First(), CultureInfo.InvariantCulture);
 
                 // Pass 1: every piece at its settings (max unless set).
+                // extra: the second, third ... piece of a part (pieces = n). Worn one at a time, so they don't count for the totals.
                 var built = new List<Built>();
+                var extra = new List<Built>();
+                var order = new List<KeyValuePair<int, int>>();
                 for (int s = 0; s < Slots.Length; s++)
                 {
+                    string part = PieceOf(Slots[s]);
+                    string many = opts.ContainsKey(part + ".pieces") ? opts[part + ".pieces"] : get("pieces");
+                    int count = string.IsNullOrEmpty(many) ? 1 : Num(many, 1, MaxPieces, MaxPieces, warn, part + ".pieces");
+                    for (int no = 1; no <= count; no++) order.Add(new KeyValuePair<int, int>(s, no));
+                }
+                foreach (var sn in order)
+                {
+                    int s = sn.Key, no = sn.Value;
                     string slot = Slots[s];
-                    string piece = PieceOf(slot);
-                    Func<string, string> popt = k => opts.ContainsKey(piece + "." + k) ? opts[piece + "." + k] : get(k);
+                    string one = PieceOf(slot), piece = no == 1 ? one : one + "." + no;
+                    Func<string, string> popt = k => opts.ContainsKey(piece + "." + k) ? opts[piece + "." + k] : opts.ContainsKey(one + "." + k) ? opts[one + "." + k] : get(k);
                     string rname = Capitalize(PyStr(popt("rarity")).Trim());
                     if (!Rarities.Contains(rname))
                     {
@@ -920,8 +936,8 @@ static class GearGen
                     {
                         int total = Num(score, 0, 9999, 6 * (LegendaryBase + maxLevel), warn, "gearscore") - 6 * LegendaryBase;
                         if (total < 0) warn.Add("gearscore below " + (6 * LegendaryBase) + " needs lower rarities (not supported yet)");
-                        int extra = Clamp(total, 0, 6 * maxLevel);
-                        level = extra / 6 + (s < extra % 6 ? 1 : 0);
+                        int over = Clamp(total, 0, 6 * maxLevel);
+                        level = over / 6 + (s < over % 6 ? 1 : 0);
                     }
                     int ocTotal = Num(popt("overcraft"), 0, maxOc, maxOc, warn, piece + ".overcraft");
                     KeyValuePair<string, List<string>> t;
@@ -929,6 +945,7 @@ static class GearGen
                     string templateId = t.Key;
                     var visuals = t.Value;
                     string rawLook = PyStr(popt("look")).Trim();
+                    if (no > 1 && !opts.ContainsKey(piece + ".look")) rawLook = ((no - 1) % visuals.Count + 1).ToString(CultureInfo.InvariantCulture);
                     int look;
                     long rl;
                     if (IsDigits(rawLook) && visuals.Contains(rawLook)) look = visuals.IndexOf(rawLook) + 1;
@@ -941,7 +958,7 @@ static class GearGen
                     var chosen = chosenBundles(rarity, wanted, targets)[s];
                     string bundleName = chosen.Name;
                     var configs = chosen.Cfg;
-                    string piecePerks = PyStr(opts.ContainsKey(piece + ".perks") ? opts[piece + ".perks"] : "").Trim().ToLowerInvariant();
+                    string piecePerks = PyStr(opts.ContainsKey(piece + ".perks") ? opts[piece + ".perks"] : opts.ContainsKey(one + ".perks") ? opts[one + ".perks"] : "").Trim().ToLowerInvariant();
                     if (piecePerks.Length > 0 && piecePerks != "auto")
                     {
                         // This piece's own perks: the bundle with exactly those perk slots;
@@ -977,9 +994,9 @@ static class GearGen
                     var ocs = new int[slotsL.Count];
                     int left = level == maxLevel ? ocTotal : 0;
                     for (int k = 0; k < slotsL.Count; k++) { ocs[k] = Math.Min(OcPerPerk, left); left -= ocs[k]; }
-                    built.Add(new Built
+                    (no == 1 ? built : extra).Add(new Built
                     {
-                        S = s, Piece = piece, RName = rname, MaxOc = maxOc, Template = templateId, Visuals = visuals, Look = look,
+                        S = s, No = no, Piece = piece, RName = rname, MaxOc = maxOc, Template = templateId, Visuals = visuals, Look = look,
                         BundleName = bundleName, SlotsL = slotsL, Maxs = maxs, Cur = cur, Ocs = ocs
                     });
                 }
@@ -1040,7 +1057,7 @@ static class GearGen
                     else totals[i] = new KeyValuePair<string, int>(k, totals[i].Value + v);
                 };
                 var pieceLines = new List<string>();
-                foreach (var b in built)
+                foreach (var b in built.Concat(extra).OrderBy(x => x.S).ThenBy(x => x.No))
                 {
                     var perks = new JObj();
                     var piecePerkPts = new JObj();
@@ -1051,7 +1068,7 @@ static class GearGen
                         step["currentCraftingStep"] = b.Cur[i] + b.Ocs[i];
                         step["maxCraftingStep"] = b.Maxs[i];
                         perks[b.SlotsL[i].Item3.ToString(CultureInfo.InvariantCulture)] = step;
-                        addTotal(b.SlotsL[i].Item1, pts(b, i));
+                        if (b.No == 1) addTotal(b.SlotsL[i].Item1, pts(b, i));
                         int pd = b.SlotsL[i].Item1[b.SlotsL[i].Item1.Length - 1] - '0';
                         piecePerkPts[pd.ToString()] = pts(b, i);
                         int pi = perkPtsList.FindIndex(x => x.Key == pd);
@@ -1059,7 +1076,7 @@ static class GearGen
                         else perkPtsList[pi] = new KeyValuePair<int, int>(pd, pts(b, i));
                     }
                     var item = new JObj();
-                    item["id"] = string.Format("0000b6e3-{0:x4}-{1:x4}-0000-000000000000", h, b.S);
+                    item["id"] = string.Format("0000b6e3-{0:x4}-{1:x4}-{2:x4}-000000000000", h, b.S, b.No - 1);
                     item["itemId"] = b.Template;
                     item["quantity"] = 1;
                     item["creationDate"] = "";
@@ -1082,7 +1099,7 @@ static class GearGen
                     ps2["perks"] = piecePerkPts;
                     piecesState.Add(ps2);
                     var sortedPerks = perkPtsList.Select((kv, k) => new { kv, k }).OrderBy(x => -x.kv.Value).ThenBy(x => x.k).Select(x => x.kv);
-                    pieceLines.Add(string.Format("      {0,-8} {1,-10} level {2} + {3} overcraft, look {4}/{5}, perks {6}",
+                    pieceLines.Add(string.Format("      {0,-10} {1,-10} level {2} + {3} overcraft, look {4}/{5}, perks {6}",
                         b.Piece, b.RName, b.Cur.Sum(), b.Ocs.Sum(), b.Look, b.Visuals.Count,
                         string.Join(" ", sortedPerks.Select(kv => kv.Key + ":" + kv.Value))));
                 }

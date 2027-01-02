@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <intrin.h>
+#include <math.h>
 static uint8_t *g_game_base;
 static int bad;
 static void ck(int ok, const char *w) { printf("%s  %s\n", ok ? "ok  " : "FAIL", w); if (!ok) bad++; }
@@ -40,6 +41,32 @@ static int mv_lan_active(void) { return 0; }
 static int apo_on(void) { return 0; }
 static int apo_lo(uint8_t *lo) { (void)lo; return 0; }
 static uint64_t apo_part(int p) { (void)p; return 0; }
+static uint8_t *apo_obj(uint64_t id) { (void)id; return NULL; }
+static char g_sent[2000]; static void link_send_all(const char *m, int n) { memcpy(g_sent, m, (size_t)n); g_sent[n] = 0; }
+struct gear_hero { char internal[40]; }; static int g_gear_nheroes = 1; static int gear_load_heroes(void) { return 1; } static struct gear_hero *gear_hero_by_name(const char *n) { (void)n; return NULL; }
+#include "ornaments.c"
+static const char *sh_name(int k) { return g_ml_heroes[k].name; }
+/* ornaments: what one PC sends arrives the same on another one; nonsense changes nothing and stays within the limits */
+static void ornaments(void) {
+    struct or_set a, got; char keep[2000];
+    for (int h = 0; h < ML_HEROES; h++) or_clear(&g_or_own[h]);
+    g_ml_on = 1; g_ml_player = 0x1111; g_link_role = 1;
+    a = g_or_own[3]; a.e[0].v[2] = -35; a.e[1].id = g_or_kinds[36].id[3]; a.e[1].v[3] = 250; a.e[4].id = g_or_kinds[200].id[5]; a.e[4].v[0] = -2000; a.e[4].v[6] = 180; a.e[OR_HELM].v[3] = 110; g_or_own[3] = a;
+    ck(a.e[1].id && a.e[4].id, "the table has the two ornaments of this test");
+    or_send(); strcpy(keep, g_sent); ck(!strncmp(keep, "FHU1|ORN|1111|8|3|", 18) && strlen(keep) < 900, "the message of hero 3");
+    g_ml_player = 0x2222; g_link_role = 2; g_ml_host = 1; for (int h = 0; h < ML_HEROES; h++) or_clear(&g_or_own[h]);
+    or_recv(keep + 9); ck(or_set_of(0x1111, 3, &got) && !memcmp(&got, &a, sizeof(a)), "the other PC has the same");
+    ck(!or_set_of(0x1111, 4, &got) && !or_set_of(0x3333, 3, &got) && !or_set_of(0, 3, &got), "only for that player and hero");
+    g_ml_host = 0; ck(!or_set_of(0x1111, 3, &got), "the host has Mixed looks off: nothing"); g_ml_host = 1;
+    static const char *const junk[] = { "", "|||", "1111", "1111|8|3|", "1111|8|99|1,5,1,1,1,1,1,1,1;", "1111|8|3|9,1,1,1,1,1,1,1,1;", "1111|8|3|1,77777,0,0,0,100,0,0,0;", "1111|8|3|1,1;;;;;;", "1111|8|-7|x", "2222|8|3|1,3554957897,0,0,0,100,0,0,0;", "1111|8|3|2,0,99999999,-99999999,0,99999,999,-999,0;0,0,5;" };
+    for (size_t i = 0; i < sizeof(junk) / sizeof(junk[0]); i++) or_recv(junk[i]);
+    or_set_of(0x1111, 3, &got); int in = 1; for (int i = 0; i < OR_N; i++) for (int f = 0; f < OR_FIELDS; f++) in &= got.e[i].v[f] >= g_or_min[f] && got.e[i].v[f] <= g_or_max[f];
+    ck(in && !got.e[1].id, "nonsense: in the limits, no unknown ornament");
+    or_recv("1111|0|-1|"); ck(!or_set_of(0x1111, 3, &got), "he has none any more");
+    struct or_one o; float m[16]; memset(&o, 0, sizeof(o)); o.v[3] = 100; or_matrix(&o, m); int id = 1; for (int i = 0; i < 16; i++) id &= fabsf(m[i] - (i % 5 == 0)) < 1e-6f; ck(id, "nothing changed = the matrix that changes nothing");
+    g_ml_on = 0; g_link_role = 0; g_ml_host = -1; g_ml_player = (uint64_t)-1;
+    ck(or_install(), "the game's functions for ornaments are where they should be");
+}
 /* look objects: id, piece; handle = { object, refs, flags (bit 28 loaded), id } */
 struct look { uint64_t id; int piece; uint64_t h[4]; uint8_t o[0x160]; };
 static struct look L[] = { { 101, 0 }, { 102, 1 }, { 103, 2 }, { 201, 0 }, { 202, 1 }, { 203, 2 }, { 301, 0 }, { 302, 1 }, { 303, 2 },
@@ -212,6 +239,7 @@ int main(void) {
       ml_apo_tick(); ck(g_ml_apo_state == 1, "  and waited for");
       g_dl[0].obj = (uint8_t *)pk; g_dl[0].state = 1; ml_apo_tick(); ck(g_ml_apo_state == 2 && g_ml_apo_pack == (uint8_t *)pk, "  and found once loaded");
       ml_apo_tick(); ck(g_dl_n == 1, "  only once"); }
+    ornaments();
     printf(bad ? "FAILED\n" : "mixlooks: all ok\n");
     return bad;
 }

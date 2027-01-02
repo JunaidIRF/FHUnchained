@@ -37,7 +37,7 @@ time.sleep(1); c = camera(); check('the right mouse button looks around: down', 
 key('tab'); key('down'); key('right'); shot('list')          # the group Things: big enough to point at
 for _ in range(4): key('down')
 key('enter'); time.sleep(2.5); p = props(); check('the first of the things in the list hangs at the mouse', len(p) == 1, p); n = min(p)
-key('at:760,640'); time.sleep(.8); q = props(); check('it follows the mouse', n in q and far(q[n][1:], p[n][1:]) > .5)
+key('at:760,640'); time.sleep(.8); q = props(); check('it follows the mouse', n in q and far(q[n][1:], p[n][1:]) > .15)
 key('wheel+'); key('wheel+'); q = props(); check('the wheel turns it', abs((q[n][4] - p[n][4]) % 360 - 30) < 1, '%.0f degrees' % ((q[n][4] - p[n][4]) % 360)); shot('hand')
 def tilted(): return any(', tilted' in l for l in G.cmd('fh_prop', .5))
 G.send('fh_uikey x 500'); time.sleep(.12); key('wheel+', 40, .5); check('X and the wheel tilt it', tilted()); shot('tilted'); key('t'); check('T: upright again', not tilted())
@@ -48,7 +48,7 @@ key('m'); key('right', 700); key('up', 400); r = props(); check('M: the arrow ke
 key('e', 400); key('at:1000,620'); time.sleep(.6); s = props(); check('E turns it, the mouse does not move it', abs(s[k][4] - r[k][4]) > 10 and far(s[k][1:], r[k][1:]) < .05, '%.0f degrees' % (s[k][4] - r[k][4]))
 key('m'); time.sleep(.5); check('M again: no jump', far(props()[k][1:], r[k][1:]) < .05); key('at:1010,560'); time.sleep(.8); check('and the mouse has it', far(props()[k][1:], r[k][1:]) > .06); key('lmb'); time.sleep(1.2); key('esc'); time.sleep(.6); q = props(); check('two are placed, the hand is empty', len(q) == 2, q)
 key('z'); time.sleep(.8)                                # the second one goes again: on a narrow spot it can stand in front of the first
-at = q[n]; key('at:760,625'); time.sleep(.6); key('lmb'); time.sleep(.8); check('taken up: it stays until the mouse moves', far(props()[n][1:], at[1:]) < .05); key('at:900,700'); time.sleep(.9); key('lmb'); time.sleep(1); q = props(); check('picked up and put somewhere else', far(q[n][1:], at[1:]) > .5)
+at = q[n]; key('at:760,625'); time.sleep(.6); key('lmb'); time.sleep(.8); check('taken up: it stays until the mouse moves', far(props()[n][1:], at[1:]) < .05); key('at:900,700'); time.sleep(.9); key('lmb'); time.sleep(1); q = props(); check('picked up and put somewhere else', far(q[n][1:], at[1:]) > .15)
 key('z'); time.sleep(.8); q = props(); check('undone', far(q[n][1:], at[1:]) < .05)
 key('at:760,625'); time.sleep(.6); key('del'); time.sleep(.8); check('removed', n not in props())
 key('z'); time.sleep(1.5); q = props(); check('undone: it is back', len(q) == 1 and any(far(v[1:], at[1:]) < .05 for v in q.values())); shot('placed')

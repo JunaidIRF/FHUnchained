@@ -31,6 +31,9 @@ def install():
     a, b = os.path.join(A.GAME, 'FHUnchained', 'mods'), os.path.join(B.GAME, 'FHUnchained', 'mods')
     for f in os.listdir(a):
         if f.endswith('.dll'): shutil.copy2(os.path.join(a, f), os.path.join(b, f))
+    aside = os.path.join(B.GAME, 'FHUnchained', 'mods_aside')        # the same mods on both, else the game says so all the time
+    for f in os.listdir(b):
+        if (f.endswith('.dll') or os.path.isdir(os.path.join(b, f))) and not os.path.exists(os.path.join(a, f)): os.makedirs(aside, exist_ok=True); os.replace(os.path.join(b, f), os.path.join(aside, f))
 
 def start(menu=True):
     if not B.pid(): install()
@@ -96,7 +99,8 @@ def play(mode, map='', timeout=240, together=False):
     if where(A) != 'Team Selection':              # (there already: a try before this one)
         A.cmd('fh_storycoop 1'); A.cmd('fh_match %s %s' % (mode, map))
         A.cmd('fh_flow HeroTactics'); _state(A, r"to 'Team Selection'", 60, a)
-    b = join(); time.sleep(2); teams(together)
+    b = join(); A.cmd('fh_closelobby 1')          # (strangers on the same VPN find the test's match: one came in with another version, and the match was over)
+    time.sleep(2); teams(together)
     return fight(a, b, timeout)
 
 def leave():

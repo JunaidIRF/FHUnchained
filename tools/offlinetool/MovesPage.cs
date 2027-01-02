@@ -18,7 +18,9 @@ class MoveField
 {
     public string Key, Head, Tip;
     public bool Move;      // true: per move (move <id>), false: per ability (ability <id>)
-    public char Type;      // 'f' number, 'i' whole number, 'b' yes/no, 'a' hyper armor, 'm' frames shown as ms, 'F' feint on/off
+    // what a hit leaves (src/moves/moveeffect.c): the value is the place in this list; fh_overlay has the same names
+    public static readonly string[] Effects = { "Nothing", "Bleed (Nobushi)", "Bleed (Peacekeeper)", "Bleed (Shaman)", "Bleed (Valkyrie)", "Fire", "Bleed (Peacekeeper's stab)" };
+    public char Type;      // 'e' one of Effects, 'f' number, 'i' whole number, 'b' yes/no, 'a' hyper armor, 'm' frames shown as ms, 'F' feint on/off
     public char Via;       // 0: the row's own move; 'w' / 'h' / 'b': its whiff / hit / blocked recovery move (their "length")
     public MoveField(string key, string head, bool move, char type, string tip, char via = '\0') { Key = key; Head = head; Move = move; Type = type; Tip = tip; Via = via; }
     public string FileKey { get { return Via != '\0' ? "length" : Key; } }      // the field name written in the files
@@ -30,7 +32,7 @@ partial class MovesPage : TabPage
     static readonly MoveField[] F = {
         new MoveField("damage",          "Damage",          false, 'f', "Health damage"),
         new MoveField("stamina_damage",  "Stamina damage",  false, 'f', "Stamina the target loses when hit"),
-        new MoveField("bleed",           "Bleed",           false, 'f', "Bleed damage"),
+        new MoveField("effect",          "A hit leaves",    false, 'e', "Bleed or fire on the one who is hit, as the game has it for these heroes"),
         new MoveField("unblockable",     "Unblockable",     false, 'b', "Cannot be blocked"),
         new MoveField("undodgeable",     "Undodgeable",     true,  'b', "A dodge doesn't help against it: the attack keeps following. With the game's blue glow"),
         new MoveField("interruptible",   "Interruptible",   false, 'b', "Can be interrupted by a hit"),
@@ -58,7 +60,8 @@ partial class MovesPage : TabPage
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     static readonly Color SavedColor = Color.LightYellow, PendingColor = Color.FromArgb(255, 222, 173), NoneColor = Color.FromArgb(235, 235, 235);
 
-    class Hero { public string Name, Key; public List<string> Own = new List<string>(), Shared = new List<string>(); }
+    class Hero { public string Name, Key, RootSet = ""; public List<string> Own = new List<string>(), Shared = new List<string>();
+        public bool Npc { get { return Key.StartsWith("Npc"); } } public bool Part { get { return Key == "NpcApollyon"; } } }      // no hero (the guardian ...); only some moves of her own, no whole moveset
     class Mv { public string Id, Name, Group, Ab; public Dictionary<string, object> D; }
     class Ab { public string Id, Name; public Dictionary<string, object> D; }
     class Line { public string Raw, Key, Val; }
@@ -108,7 +111,8 @@ partial class MovesPage : TabPage
 
         g = new DataGridView { Dock = DockStyle.Fill, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,
                                RowHeadersWidth = 24, SelectionMode = DataGridViewSelectionMode.CellSelect, EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2,
-                               AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None, ShowCellToolTips = true };
+                               AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None, ShowCellToolTips = true,
+                               ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize };      // (long names: two lines)
         typeof(DataGridView).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(g, true, null);
         g.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Move", ReadOnly = true, Width = 230, Frozen = true });
         g.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Group", ReadOnly = true, Width = 190 });
@@ -116,12 +120,18 @@ partial class MovesPage : TabPage
         foreach (var f in F)
         {
             DataGridViewColumn col;
-            if (f.Type == 'b' || f.Type == 'F') col = new DataGridViewCheckBoxColumn { Width = 78 };
+            if (f.Type == 'b' || f.Type == 'F') col = new DataGridViewCheckBoxColumn { Width = 84 };
             else if (f.Type == 'm') col = new DataGridViewTextBoxColumn { Width = 84, ValueType = typeof(int) };
             else if (f.Type == 'a')
             {
                 var cc = new DataGridViewComboBoxColumn { Width = 78, FlatStyle = FlatStyle.Flat, DisplayStyle = DataGridViewComboBoxDisplayStyle.Nothing };
                 cc.Items.AddRange("yes", "no", "partly");
+                col = cc;
+            }
+            else if (f.Type == 'e')
+            {
+                var cc = new DataGridViewComboBoxColumn { Width = 150, FlatStyle = FlatStyle.Flat, DisplayStyle = DataGridViewComboBoxDisplayStyle.Nothing };
+                cc.Items.AddRange(MoveField.Effects);
                 col = cc;
             }
             else col = new DataGridViewTextBoxColumn { Width = 78, ValueType = f.Type == 'i' ? typeof(int) : typeof(double) };
@@ -145,14 +155,14 @@ partial class MovesPage : TabPage
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
         tFill = new TextBox { Width = 60 };
         bottom.Controls.AddRange(new Control[] {
-            UI.B("Save", delegate { Save(); }),
+            UI.B("Save", delegate { Save(); }), UI.B("Undo", delegate { Step(-1); }), UI.B("Redo", delegate { Step(1); }),
             UI.B("Undo unsaved", delegate { pending.Clear(); Fill(); MainForm.Instance.Log("Moves: unsaved changes dropped."); }),
             new Label { Width = 20 },
             UI.L("Set selected cells to:"), tFill, UI.B("Set", delegate { FillSelected(); }),
             UI.B("Game value for selected", delegate { ResetCells(SelectedValueCells()); }),
             UI.B("Game values for this hero", delegate { ResetHero(); }),
             UI.B("Reset all moves...", delegate { ResetAll(); }),
-            UI.B("Copy from another hero...", delegate { CopyDialog(); }),
+            UI.B("Copy from another hero...", delegate { CopyDialog(); }), UI.B("A move on a button...", delegate { ButtonDialog(null); }), UI.B("Whole moveset...", delegate { MovesetDialog(); }), UI.B("Profiles...", delegate { ProfilesDialog(); }),
             new Label { Width = 20 },
             UI.B("Reload files", delegate { if (AskDiscard()) { pending.Clear(); LoadEdits(true); Fill(); } }),
             UI.B("Game status", delegate { if (MainForm.Instance.Live) MainForm.Instance.Send("fh_move"); else MainForm.Instance.Log("The game is not running."); }) });
@@ -205,7 +215,7 @@ partial class MovesPage : TabPage
             foreach (var kv in (Dictionary<string, object>)tn) targetNames[kv.Key] = Convert.ToString(kv.Value, Inv);
         foreach (Dictionary<string, object> h in (System.Collections.IList)j["heroes"])
         {
-            var hero = new Hero { Name = S(h, "name"), Key = S(h, "key"), Own = L(h["own"]), Shared = L(h["shared"]) };
+            var hero = new Hero { Name = S(h, "name"), Key = S(h, "key"), RootSet = S(h, "rootset"), Own = L(h["own"]), Shared = L(h["shared"]) };
             heroes.Add(hero);
             foreach (var id in hero.Own.Concat(hero.Shared))
             {
@@ -219,7 +229,7 @@ partial class MovesPage : TabPage
                 }
             }
         }
-        heroes.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+        heroes = heroes.Where(h => !h.Npc).OrderBy(h => h.Name, StringComparer.OrdinalIgnoreCase).Concat(heroes.Where(h => h.Npc)).ToList();      // the others at the end, as in the file
         LoadEdits(true);
         filling = true;
         foreach (var h in heroes) cHero.Items.Add(h.Name);
@@ -239,7 +249,7 @@ partial class MovesPage : TabPage
     // whole-move copy (src/moves/movereplace.c): "replace <dst> <src>" = key repl|<dst>|src, value = src move id
     static string ReplKey(string dstId) { return "repl|" + dstId + "|src"; }
     static bool IsRepl(string key) { return key.StartsWith("repl|"); }
-    const int MAX_REPLS = 48;       // the game's limit (MV_REPLS)
+    const int MAX_REPLS = 128;       // the game's limit (MV_REPLS)
     const int MAX_ANIMS = 48;       // the game's limit (MV_ANIMS)
 
     // "link<N>_start" / "link<N>_end" (N 0..31, the game's MV_LINKS) -> the name, else null
@@ -265,6 +275,7 @@ partial class MovesPage : TabPage
         bad = true;
         string kind = p[0].ToLowerInvariant();
         ulong id;
+        if (ParseNew(p, out key, out val)) { bad = key == null; return key != null; }
         if (kind == "link")
         {
             ulong tm; int lk;
@@ -334,7 +345,7 @@ partial class MovesPage : TabPage
     static string Canon(MoveField f, double v)
     {
         if (f.Type == 'b' || f.Type == 'a' || f.Type == 'F') return v != 0 ? "1" : "0";
-        if (f.Type == 'i' || f.Type == 'm') return ((long)Math.Truncate(v)).ToString(Inv);
+        if (f.Type == 'i' || f.Type == 'm' || f.Type == 'e') return ((long)Math.Truncate(v)).ToString(Inv);
         return ((float)v).ToString("R", Inv);
     }
 
@@ -441,7 +452,7 @@ partial class MovesPage : TabPage
     Dictionary<string, Mv> feintTemplates = new Dictionary<string, Mv>();   // hero|move -> template (fixed data: cached)
     Mv FeintTemplate(Mv m)
     {
-        var h = CurHero;
+        var h = SetHero ?? CurHero;
         if (h == null) return null;
         Mv cached; string ck = h.Name + "|" + m.Id;
         if (feintTemplates.TryGetValue(ck, out cached)) return cached;
@@ -450,7 +461,7 @@ partial class MovesPage : TabPage
     Mv FeintTemplateOf(Hero h, Mv m)
     {
         if (m.Ab.Length == 0 || !m.D.ContainsKey("len") || FeintLink(m) != null || m.Name.EndsWith("_Feint")
-            || NoFeintRx.IsMatch(m.Name) || !h.Own.Contains(m.Id)) return null;
+            || NoFeintRx.IsMatch(m.Name) || (!h.Own.Contains(m.Id) && !(SetHero != null && SetHero.Own.Contains(m.Id)) && !IsCopyId(m.Id))) return null;
         var withFeint = new List<Mv>();
         foreach (var id in h.Own)
         {
@@ -531,21 +542,22 @@ partial class MovesPage : TabPage
     // the added link keys of a move in the files or not saved yet (value null = removed, not saved yet)
     List<string> XLinkKeys(Mv m)
     {
-        string pre = "xlink|" + m.Id + "|";
-        return eff.Keys.Concat(pending.Keys).Where(k => k.StartsWith(pre)).Distinct().OrderBy(k => k, StringComparer.Ordinal).ToList();
+        string pre = "xlink|" + m.Id + "|", pre2 = "add|" + m.Id + "|";      // (and the buttons of your own)
+        return eff.Keys.Concat(pending.Keys).Where(k => k.StartsWith(pre) || k.StartsWith(pre2)).Distinct().OrderBy(k => k, StringComparer.Ordinal).ToList();
     }
-    const int MAX_XPER = 8;         // added links on one move (the game's MV_XPER)
+    const int MAX_XPER = 12;         // added links on one move (the game's MV_XPER)
     // the move whose value a column shows for a row: the row's move, or one of its recovery moves
     Mv Resolve(Mv m, MoveField f)
     {
         if (f.Via == '\0') return m;
         string suffix = f.Via == 'w' ? "_Miss" : f.Via == 'b' ? "_BadBlocked" : "_Hit";
-        return Recoveries(m).FirstOrDefault(x => x.Name.EndsWith(suffix));
+        return RecsOf(m).FirstOrDefault(x => x.Name.EndsWith(suffix));
     }
 
     // the game's own value of a field for a move, or null when the move has none
     string Default(Mv m, MoveField f)
     {
+        m = Act(m);
         if (f.Type == 'F') return FeintLink(m) != null ? "1" : CanAddFeint(m) ? "0" : null;
         if (f.Key == "speed") return m.D.ContainsKey("len") ? "100" : null;
         var t = Resolve(m, f);
@@ -563,6 +575,7 @@ partial class MovesPage : TabPage
 
     string KeyOf(Mv m, MoveField f)
     {
+        m = Act(m);
         if (f.Type == 'F') { var l = FeintLink(m); return l != null ? Key(true, m.Id, "link" + l.Index + "_start") : CanAddFeint(m) ? FeintKey(m) : null; }
         var t = Resolve(m, f);
         if (t == null) return null;
@@ -616,9 +629,10 @@ partial class MovesPage : TabPage
         if (h == null) return;
         string q = shownSearch = tSearch.Text.Trim();
         var keep = g.CurrentRow != null ? g.CurrentRow.Tag as Mv : null; int keepCol = g.CurrentCell != null ? g.CurrentCell.ColumnIndex : 0;      // the selected move stays selected
-        BuildHeroGraphs(h);
-        var ids = h.Own.Select(x => new { Id = x, Shared = false });
-        if (chkShared.Checked) ids = ids.Concat(h.Shared.Select(x => new { Id = x, Shared = true }));
+        var sh = SetHero ?? h;                            // (another hero's whole moveset: his moves)
+        BuildHeroGraphs(sh);
+        var ids = sh.Own.Select(x => new { Id = x, Shared = false });
+        if (chkShared.Checked) ids = ids.Concat(sh.Shared.Select(x => new { Id = x, Shared = true }));
         var rows = new List<Mv>();
         foreach (var x in ids)
         {
@@ -660,7 +674,8 @@ partial class MovesPage : TabPage
     int shown; string shownSearch = "";
     void ShowCount()
     {
-        lblCount.Text = shown + " move(s)   " + eff.Count + " change(s) saved in " + files.Count(f => f.Lines.Any(l => l.Key != null)) + " file(s)" +
+        TrackPending();
+        lblCount.Text = (SetHero != null ? "These are " + SetHero.Name + "'s moves: changes count only for " + CurHero.Name + ".   " : "") + shown + " move(s)   " + eff.Count + " change(s) saved in " + files.Count(f => f.Lines.Any(l => l.Key != null)) + " file(s)" +
                         (pending.Count > 0 ? ", " + pending.Count + " not saved yet" : "");
     }
 
@@ -672,6 +687,7 @@ partial class MovesPage : TabPage
         filling = true;
         bool apd; string anim = Current(AnimKey(m.Id), out apd);
         bool rpd; string repl = Current(ReplKey(m.Id), out rpd);
+        if (!rpd && repl == null) foreach (var k in XLinkKeys(m)) { bool ap; if (k.StartsWith("add|") && (Current(k, out ap) != null || ap)) { rpd |= ap; repl = "a button"; } }
         r.Cells[0].Style.BackColor = apd || rpd ? PendingColor : anim != null || repl != null ? SavedColor : Color.Empty;
         for (int i = 0; i < F.Length; i++)
         {
@@ -693,6 +709,7 @@ partial class MovesPage : TabPage
             if (f.Type == 'b' || f.Type == 'F') cell.Value = v == "1";
             else if (f.Type == 'm') cell.Value = FramesToMs(int.Parse(v, Inv));
             else if (f.Type == 'a') cell.Value = v == "1" ? "yes" : v == "0" ? "no" : "partly";
+            else if (f.Type == 'e') cell.Value = EffectName(v);
             else if (f.Type == 'i') cell.Value = int.Parse(v, Inv);
             else cell.Value = double.Parse(v, Inv);
         }
@@ -727,8 +744,10 @@ partial class MovesPage : TabPage
         if (f.Type == 'b' || f.Type == 'F') return val is bool && (bool)val ? "1" : "0";
         if (f.Type == 'm') return MsToFrames(Convert.ToDouble(val, Inv)).ToString(Inv);
         if (f.Type == 'a') { string s = val.ToString(); return s == "yes" ? "1" : s == "no" ? "0" : "partly"; }
+        if (f.Type == 'e') return Math.Max(0, Array.IndexOf(MoveField.Effects, val.ToString())).ToString(Inv);
         return Canon(f, Convert.ToDouble(val, Inv));
     }
+    static string EffectName(string v) { int k; return int.TryParse(v, out k) && k >= 0 && k < MoveField.Effects.Length ? MoveField.Effects[k] : MoveField.Effects[0]; }
 
     // the user changed one value
     void CellChanged(DataGridViewRow r, int fi)
@@ -746,6 +765,7 @@ partial class MovesPage : TabPage
     void SetKey(string key, string def, string v, bool force = false)    // force: keep it even when it is the game's value
     {
         string want = v == def && !force ? null : v;
+        if (want != null && SetHero != null) key = ForKey(key);
         string saved;
         eff.TryGetValue(key, out saved);
         if (want == saved) pending.Remove(key);
@@ -757,6 +777,8 @@ partial class MovesPage : TabPage
 
     bool SetValue(Mv m, MoveField f, string v, bool explain)
     {
+        if (!IsCopyId(m.Id)) ctx = m;
+        m = Act(m);
         string key = KeyOf(m, f), def = Default(m, f);
         if (key == null || def == null) return false;
         if (OwnUndodgeable(f, def)) { if (explain) MainForm.Instance.Log("This attack is undodgeable in the game itself; that can't be taken away."); return false; }
@@ -793,9 +815,9 @@ partial class MovesPage : TabPage
         }
         if (explain && !f.Move)
         {
-            int n = g.Rows.Cast<DataGridViewRow>().Count(x => ((Mv)x.Tag).Ab == m.Ab);
+            int n = IsCopyId(m.Id) ? 1 : g.Rows.Cast<DataGridViewRow>().Count(x => ((Mv)x.Tag).Ab == m.Ab);
             HashSet<string> hs;
-            var others = abHeroes.TryGetValue(m.Ab, out hs) ? hs.Where(x => x != CurHero.Name).ToList() : new List<string>();
+            var others = !IsCopyId(m.Id) && abHeroes.TryGetValue(m.Ab, out hs) ? hs.Where(x => x != CurHero.Name).ToList() : new List<string>();
             if (n > 1 || others.Count > 0)
                 MainForm.Instance.Log("Ability " + abils[m.Ab].Name + ": " + (n > 1 ? n + " moves in this list use it" : "") +
                                       (others.Count > 0 ? (n > 1 ? "; " : "") + "also used by " + string.Join(", ", others.Take(6)) + (others.Count > 6 ? " and " + (others.Count - 6) + " more" : "") : "") +
@@ -807,10 +829,11 @@ partial class MovesPage : TabPage
     // shows a change on every row it affects (ability values: all rows with that ability)
     void ShowChange(Mv m, MoveField f)
     {
+        bool copy = Act(m) != m;
         foreach (DataGridViewRow x in g.Rows)
         {
             var o = (Mv)x.Tag;
-            if (o == m || f.Type == 'm' || (!f.Move && m.Ab.Length > 0 && o.Ab == m.Ab)) ShowRow(x);   // lengths: recovery moves can be shared
+            if (o == m || f.Type == 'm' || (!copy && !f.Move && m.Ab.Length > 0 && o.Ab == m.Ab)) ShowRow(x);   // lengths: recovery moves can be shared
         }
         ShowCount();
     }
@@ -915,11 +938,12 @@ partial class MovesPage : TabPage
         lastText = text;
         lastMoves.BeginUpdate(); lastMoves.Items.Clear();
         foreach (var f in text.Split('\n').Select(l => l.Trim().Split('|')).Where(x => x.Length >= 4 && (chkAll.Checked || x[1] == "1")))
-            lastMoves.Items.Add(new ListViewItem(new[] { f[3], f[2] }) { Tag = f[0], ForeColor = moves.ContainsKey(f[0]) ? lastMoves.ForeColor : Color.Gray });
+            lastMoves.Items.Add(new ListViewItem(new[] { f[3], f[2] }) { Tag = BaseId(f[0]), ForeColor = moves.ContainsKey(BaseId(f[0])) ? lastMoves.ForeColor : Color.Gray });
         lastMoves.EndUpdate();
     }
     void ShowMove(string id)                                         // the list goes to that move
     {
+        id = BaseId(id);
         Mv m;
         if (!moves.TryGetValue(id, out m)) { MainForm.Instance.Log("This move can't be changed here (an emote, execution or the like)."); return; }
         var h = CurHero != null && CurHero.Own.Contains(id) ? CurHero : heroes.FirstOrDefault(x => x.Own.Contains(id))
@@ -953,7 +977,7 @@ partial class MovesPage : TabPage
         foreach (var k in eff.Keys.Concat(pending.Keys))
         {
             var p = k.Split('|');
-            if (p[0] == "ability" ? ownAb.Contains(p[1]) : own.Contains(p[1])) keys.Add(k);
+            if (p[0] == "ability" && !IsCopyId(p[1]) ? ownAb.Contains(p[1]) : KeyOfMoves(k, own)) keys.Add(k);
         }
         if (keys.Count == 0) { MainForm.Instance.Log("Moves: " + h.Name + " has no changes (shared moves not counted)."); return; }
         if (MessageBox.Show("Set " + keys.Count + " changed value(s) of " + h.Name + "'s own moves (values, lengths, link windows, whole-move and animation copies, added feints and links) back to the game's values?\r\n(Save afterwards to keep it.)",
@@ -1008,9 +1032,9 @@ partial class MovesPage : TabPage
             if (xk != null) { RemoveXLink(xk); e.Handled = true; }
         };
         var tbar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
-        tbar.Controls.Add(UI.B("Add a link...", delegate { AddLinkDialog(); }));
+        tbar.Controls.Add(UI.B("Add a link...", delegate { AddLinkDialog(); })); tbar.Controls.Add(UI.B("Add a move on a button...", delegate { if (timingsMove != null) ButtonDialog(timingsMove); })); tbar.Controls.Add(UI.B("What follows...", delegate { ChainsDialog(); }));
         tbar.Controls.Add(new Label { AutoSize = true, Margin = new Padding(8, 7, 0, 0), ForeColor = Color.DimGray,
-            Text = "copies a link of one of the hero's moves onto the selected move (chains, feints, cancels). Select an added link + Delete key to remove it." });
+            Text = "A link = a follow-up copied from one of the hero's moves. Select an added one + Delete key to remove it." });
         timings.Controls.Add(tg);
         timings.Controls.Add(lblTimings);
         timings.Controls.Add(tbar);
@@ -1027,12 +1051,13 @@ partial class MovesPage : TabPage
 
     void ShowTimings(Mv m)
     {
+        if (m != null) { if (!IsCopyId(m.Id)) ctx = m; m = Act(m); }
         timingsMove = m;
         bool was = filling;
         filling = true;
         tg.Rows.Clear();
         if (m == null) { lblTimings.Text = "Timings: select a move"; filling = was; return; }
-        lblTimings.Text = "Timings of " + m.Name + " (ms from the start of each move; 1 frame = 33 ms). Edit Opens / Closes / Length; off = never.";
+        lblTimings.Text = "Timings of " + (IsCopyId(m.Id) ? NameOf(m.Id) : m.Name) + " (ms from the start of each move; 1 frame = 33 ms). Edit Opens / Closes / Length; off = never.";
         bool sp; string spv = Current(Key(true, m.Id, "speed"), out sp);
         if (spv != null) lblTimings.Text += "   Speed " + spv + " %: the game scales this move's values (shown before scaling; your own edits here stay as typed).";
         var rows = new List<TRow>();
@@ -1040,7 +1065,7 @@ partial class MovesPage : TabPage
         if (m.D.TryGetValue("len", out lo)) rows.Add(new TRow { Move = m, LenKey = Key(true, m.Id, "length"), Len = Convert.ToInt32(lo, Inv) });
         foreach (var l in Links(m))
             if (l.Type != 0) rows.Add(new TRow { Move = m, StartKey = Key(true, m.Id, "link" + l.Index + "_start"), EndKey = Key(true, m.Id, "link" + l.Index + "_end"), Start = l.Start, End = l.End, Len = l.Index, LenKey = null });
-        foreach (var r in Recoveries(m))
+        foreach (var r in RecsOf(m))
         {
             object rl;
             if (r.D.TryGetValue("len", out rl)) rows.Add(new TRow { Move = r, LenKey = Key(true, r.Id, "length"), Len = Convert.ToInt32(rl, Inv) });
@@ -1077,6 +1102,15 @@ partial class MovesPage : TabPage
         {
             bool xp; string xv = Current(xk, out xp);
             if (xv == null) continue;                               // removed, not saved yet
+            if (xk.StartsWith("add|"))
+            {
+                int a = tg.Rows.Add(); var ar = tg.Rows[a]; ar.Tag = xk; var ap = xv.Split(' ');
+                ar.Cells[0].Value = "On a button"; ar.Cells[1].Value = AddedText(xv);
+                ar.Cells[2].Value = ap.Length > 3 ? MsText(int.Parse(ap[2], Inv)) : "0"; ar.Cells[3].Value = ap.Length > 3 && int.Parse(ap[3], Inv) < LinkOff ? MsText(int.Parse(ap[3], Inv)) : "always";
+                for (int c = 0; c < 6; c++) { ar.Cells[c].ReadOnly = c != 2 && c != 3; ar.Cells[c].Style.BackColor = c == 4 ? NoneColor : xp ? PendingColor : SavedColor; }
+                ar.Cells[5].Value = "added (Delete key = remove)";
+                continue;
+            }
             int k; var xt = XLinkTemplate(xv, out k);
             var lk = xt != null ? Links(xt) : new List<Link>();
             int st, en; bool own = XLinkWindow(m, xv, out st, out en);
@@ -1131,14 +1165,16 @@ partial class MovesPage : TabPage
         string txt = Convert.ToString(tg.Rows[ri].Cells[ci].Value, Inv).Trim().ToLowerInvariant();
         double ms;
         if (txt == "off" || txt == "never") { RemoveXLink(xk); return; }
+        if (xk.StartsWith("add|") && txt == "always" && ci == 3) txt = FramesToMs(LinkOff).ToString(Inv);
         if (!(double.TryParse(txt, NumberStyles.Float, Inv, out ms) || double.TryParse(txt, NumberStyles.Float, CultureInfo.CurrentCulture, out ms)) || ms < 0 || ms > 300000)
         { MainForm.Instance.Log("Use 0 to 300000 ms, or off (removes the added link)."); ShowTimings(timingsMove); return; }
         int st, en;
-        XLinkWindow(timingsMove, val, out st, out en);
+        if (xk.StartsWith("add|")) { var ap = val.Split(' '); st = ap.Length > 3 ? int.Parse(ap[2], Inv) : 0; en = ap.Length > 3 ? int.Parse(ap[3], Inv) : LinkOff; }
+        else XLinkWindow(timingsMove, val, out st, out en);
         if (st < 0) { st = 0; en = Len(timingsMove) > 0 ? Len(timingsMove) : 1; }
         if (ci == 2) st = MsToFrames(ms); else en = MsToFrames(ms);
         if (en < st) { MainForm.Instance.Log("Closes has to be after Opens."); ShowTimings(timingsMove); return; }
-        SetKey(xk, "", XLinkWithWindow(val, st, en), true);
+        SetKey(xk, "", xk.StartsWith("add|") ? string.Join(" ", val.Split(' ').Take(2)) + " " + st.ToString(Inv) + " " + en.ToString(Inv) : XLinkWithWindow(val, st, en), true);
         MainForm.Instance.Log("Moves: " + timingsMove.Name + " added link " + (ci == 2 ? "opens" : "closes") + " at " + FramesToMs(MsToFrames(ms)) + " ms. Save to keep it.");
         ShowTimings(timingsMove);
         foreach (DataGridViewRow r in g.Rows) ShowRow(r);
@@ -1229,13 +1265,15 @@ partial class MovesPage : TabPage
     {
         var p = key.Split('|');
         string name = "";
-        if (p[0] == "move") { Mv m; if (moves.TryGetValue(p[1], out m)) name = m.Name + " (" + m.Group + ")";
+        if (IsNew(key)) name = CommentNew(key);
+        else if (IsCopyId(p[1])) name = NameOf(p[0] == "ability" ? "c" + p[1].Substring(1) : p[1]);
+        else if (p[0] == "move") { Mv m; if (moves.TryGetValue(p[1], out m)) name = m.Name + " (" + m.Group + ")";
             if (m != null && p[2].StartsWith("link")) {
                 int k; var lk = Links(m);
                 if (int.TryParse(p[2].Substring(4, p[2].IndexOf('_') - 4), out k) && k < lk.Count) name += ", link to " + TargetName(lk[k].Target);
             } }
         else if (p[0] == "anim") { Mv m; string v = Current(key); name = (moves.TryGetValue(p[1], out m) ? m.Name : p[1]) + " with the animation of " + MoveLabel(v); }
-        else if (p[0] == "repl") { Mv m; string v = Current(key); name = (moves.TryGetValue(p[1], out m) ? m.Name : p[1]) + " is the whole move " + MoveLabel(v); }
+        else if (p[0] == "repl") { Mv m; string v = Current(key); name = (moves.TryGetValue(p[1], out m) ? m.Name : p[1]) + " is the whole move " + (IsCopyId(v) && CopyDef(v) != null ? MoveLabel(CopyDef(v).Src.Id) + ", a private copy" : MoveLabel(v)); }
         else if (p[0] == "xlink")
         {
             Mv m; string v = Current(key); int k; var t = XLinkTemplate(v, out k);
@@ -1254,9 +1292,10 @@ partial class MovesPage : TabPage
         if (!loaded) return;
         if (pending.Count == 0) { MainForm.Instance.Log("Moves: nothing to save."); return; }
         LoadEdits();     // the files as they are now (edited by hand meanwhile?)
-        Func<bool, int> after = anim => eff.Keys.Count(k => IsAnim(k) == anim && !IsXLink(k) && !IsRepl(k))
-            + pending.Count(p => IsAnim(p.Key) == anim && !IsXLink(p.Key) && !IsRepl(p.Key) && p.Value.Val != null && !eff.ContainsKey(p.Key))
-            - pending.Count(p => IsAnim(p.Key) == anim && !IsXLink(p.Key) && !IsRepl(p.Key) && p.Value.Val == null && eff.ContainsKey(p.Key));
+        MoveSets.Note();
+        Func<bool, int> after = anim => eff.Keys.Count(k => IsAnim(k) == anim && !IsXLink(k) && !IsRepl(k) && !IsNew(k))
+            + pending.Count(p => IsAnim(p.Key) == anim && !IsXLink(p.Key) && !IsRepl(p.Key) && !IsNew(p.Key) && p.Value.Val != null && !eff.ContainsKey(p.Key))
+            - pending.Count(p => IsAnim(p.Key) == anim && !IsXLink(p.Key) && !IsRepl(p.Key) && !IsNew(p.Key) && p.Value.Val == null && eff.ContainsKey(p.Key));
         int repls = eff.Keys.Concat(pending.Keys).Where(k => IsRepl(k) && Current(k) != null).Distinct().Count();
         if (repls > MAX_REPLS) { MessageBox.Show("That would be " + repls + " whole-move copies; the game takes up to " + MAX_REPLS + ".", "Moves"); return; }
         int total = after(false), anims = after(true);
@@ -1288,7 +1327,7 @@ partial class MovesPage : TabPage
                 byHero[kv.Value.Hero] = hf;
             }
             var p = kv.Key.Split('|');
-            string raw = IsAnim(kv.Key) ? "anim " + p[1] + " " + kv.Value.Val : IsRepl(kv.Key) ? "replace " + p[1] + " " + kv.Value.Val : IsXLink(kv.Key) ? "link " + p[1] + " " + kv.Value.Val
+            string raw = IsNew(kv.Key) ? RawNew(kv.Key, kv.Value.Val) : IsAnim(kv.Key) ? "anim " + p[1] + " " + kv.Value.Val : IsRepl(kv.Key) ? "replace " + p[1] + " " + kv.Value.Val : IsXLink(kv.Key) ? "link " + p[1] + " " + kv.Value.Val
                        : p[0] + " " + p[1] + " " + p[2] + " " + kv.Value.Val;
             hf.Lines.Add(new Line { Raw = raw + " ; " + Comment(kv.Key, kv.Value.Hero), Key = kv.Key, Val = kv.Value.Val });
             hf.Changed = true;
@@ -1312,12 +1351,14 @@ partial class MovesPage : TabPage
         }
         catch (Exception ex) { MessageBox.Show("Could not save: " + ex.Message, "Moves"); LoadEdits(); Fill(); return; }
         int n = pending.Count;
-        pending.Clear();
+        pending.Clear(); ForgetPending();
+        MoveSets.Note();
         LoadEdits();
         Fill();
         MainForm.Instance.Log("Moves: saved " + n + " change(s) (" + written + " file(s) written" + (removed > 0 ? ", " + removed + " empty file(s) removed" : "") + "); " + eff.Count + " change(s) in total.");
         if (MainForm.Instance.Live) MainForm.Instance.Send("fh_move reload");
         else MainForm.Instance.Log("Moves: the game uses them from its next start.");
+        foreach (var w in Warnings()) MainForm.Instance.Log("Moves: " + w);
     }
 
     // ------------------------------------------------------------ tooltips
@@ -1333,8 +1374,8 @@ partial class MovesPage : TabPage
             EditFile af;
             if (rpd || repl != null)
             {
-                e.ToolTipText = repl == null ? "Not saved yet: its own move again" : (rpd ? "Not saved yet: " : "") + "Plays the whole move " + MoveLabel(repl) + ".\r\n" +
-                    "The values in this row are not used while it does: change that move to tune it." +
+                e.ToolTipText = repl == null ? "Not saved yet: its own move again" : (rpd ? "Not saved yet: " : "") + "Plays the whole move " + (IsCopyId(repl) ? NameOf(repl) : MoveLabel(repl)) + ".\r\n" +
+                    (IsCopyId(repl) ? "The values in this row are the copy's own: changing them changes nobody else." : "The values in this row are not used while it does: change that move to tune it.") +
                     (!rpd && effFile.TryGetValue(ReplKey(mv.Id), out af) ? "\r\nin movesets\\" + Path.GetFileName(af.Path) : "");
                 return;
             }
@@ -1348,6 +1389,7 @@ partial class MovesPage : TabPage
         if (m == null) return;
         var f = F[e.ColumnIndex - C0];
         string def = Default(m, f), key = KeyOf(m, f);
+        m = Act(m);
         if (def == null || key == null) { e.ToolTipText = f.Move ? "This move has no " + f.Head.ToLowerInvariant() + " value." : "No attack ability on this move."; return; }
         string t = "Game value: " + Show(f, def) + (OwnUndodgeable(f, def) ? " (the game's own, can't be changed)" : "");
         bool pd;
@@ -1373,6 +1415,7 @@ partial class MovesPage : TabPage
     {
         if (f.Type == 'b' || f.Type == 'F') return v == "1" ? "yes" : "no";
         if (f.Type == 'a') return v == "1" ? "yes" : v == "0" ? "no" : "partly";
+        if (f.Type == 'e') return EffectName(v);
         if (f.Type == 'm') { int fr; return int.TryParse(v, NumberStyles.Integer, Inv, out fr) ? FramesToMs(fr) + " ms (" + fr + " frames)" : v; }
         return v;
     }

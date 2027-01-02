@@ -26,10 +26,15 @@ the order of the includes matters.
 | `src/version_proxy.c` | start, patches, sign-in, saves (profile, inventory, campaign), gear, arcade and story offline, LAN, modifiers, big matches, console, key |
 | `src/fhu_core.inc.c` | the mod API: loading mods, events, the round hold, `fh_input` |
 | `src/moves/moves.c` | `fh_move`: values of moves, the files in `movesets\`, LAN |
-| `src/moves/moveanim.c`, `movelink.c`, `movereplace.c`, `movedodge.c` | animation copies, added links, whole-move copies, undodgeable attacks |
+| `src/moves/moveanim.c`, `movelink.c`, `movereplace.c`, `movedodge.c` | animation copies, added links and buttons, whole-move copies, undodgeable attacks |
+| `src/moves/movecopy.c`, `movevoice.c` | private copies of moves with their follow-ups and hit reactions, whole movesets; what is heard with a move |
+| `src/moves/movegate.c` | changes of the move graphs begin on all PCs of a LAN match in the same step of the fight |
+| `src/moves/moveeffect.c` | what a hit leaves behind (bleeding, fire), the value `effect` |
 | `src/moves/moveapi.c` | move names (`movedb.json`) and the mods' move functions |
 | `src/features/mixlooks.c` | Mixed looks |
 | `src/features/apollyon.c` | the Warden as Apollyon, the story's boss: her hero entry, boss moves, voice |
+| `src/features/logs.c` | dates in the logs, the logs of the last starts |
+| `src/features/storyhero.c` | another hero in the story (`fh_storyhero`) |
 | `src/features/arcmods.c` | custom arcade quests: more than 4 modifiers for one fighter |
 | `src/features/featsound.c` | the sound banks of two feats that nobody loads |
 | `src/features/oldmoves.c` | the launch movesets, and those of the guardian, captain and commander |
@@ -52,6 +57,8 @@ the order of the includes matters.
 | `src/features/fxpool.c` | effects that were missing after some matches (a parry's sparks): objects left over from an earlier match are used again |
 | `src/features/roundkeep.c` | a round that one team can't win (`keep_round`, `fh_keepround`) |
 | `src/features/lancheck.c` | LAN: the PCs compare the version of FHUnchained and their mods, a notice when something differs |
+| `src/features/diffver.c`, `closelobby.c` | who may come into a match: only the same version (`fh_allowdiffver`), nobody any more (`fh_closelobby`) |
+| `src/features/teamsel.c` | the team selection page with more than four players in a team |
 | `src/features/propsum.c` | LAN: the same number for a placed object in the snapshots by which the game compares the PCs |
 | `src/features/modview.c` | which modifiers a fighter has, whoever gave them (`fh_mods on`, the in-game window's Modifiers page), and more than 4 icons over him (`fh_mods icons`) |
 | `src/features/featgive.c` | any feat into a hero's slot (`give_feat`, `fh_feat`), locked feats (`lock_feats`), a feat's cooldown (`feat_set`); the list of feats in `feat_table.h` |
@@ -77,7 +84,8 @@ In `<game>\FHUnchained`:
 | `bazaar_cache\`, `analysis\`, `arcade_adventures.json` | store and catalogue data of the game |
 
 In the game folder: `fh_console.log` (what the mod did), `version_proxy.log` (patches), `game_internal.log` (the engine's own log), each switched in
-`offline.ini`. `fh_cmd.txt` is the control channel: lines written there are run as console commands. OfflineTool and the live tests use it.
+`offline.ini`. At the next start they go to `FHUnchained\logs` with the date they began in the name; ten of each are kept (`src/features/logs.c`). Every line has its date, and
+`fh_console.log` begins with the version (`src/fhu_version.h`), the checksum of `version.dll`, Windows and the graphics chip. `fh_cmd.txt` is the control channel: lines written there are run as console commands. OfflineTool and the live tests use it.
 
 ## Threads
 The game runs menus and console on the main thread, the fight on simulation threads, and drawing on its own. Hooks are called from any of them, so shared state has

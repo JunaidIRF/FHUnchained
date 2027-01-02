@@ -1,11 +1,11 @@
 r"""fhtwo_modes.py: two games on this PC (fhtwo.py): LAN matches with the example modes and the settings a mod can change during a fight; both players
 walk and fight with fh_pad, no step may differ. Usage: python fhtwo_modes.py [part ...]
-Parts (each a match of its own): settings modifiers survival lastman prophunt apollyon api looks editor leave stall plain rounds lockrounds removes strolls feats jumps shouts crates bosses bosses2 api looks"""
-import ctypes, os, random, re, sys, time
+Parts (each a match of its own): settings modifiers survival lastman prophunt apollyon api looks editor leave stall plain rounds lockrounds removes strolls feats jumps shouts crates bosses bosses2 api looks weapon"""
+import ctypes, os, random, re, shutil, sys, time
 import fhtwo as T
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools')); import paths
 A, B = T.A, T.B
-parts = (sys.argv[1:] if __name__ == '__main__' else []) or ['settings', 'modifiers', 'survival', 'lastman', 'prophunt', 'apollyon']
+parts = ([a for a in sys.argv[1:] if a[:2] != '--'] if __name__ == '__main__' else []) or ['settings', 'modifiers', 'survival', 'lastman', 'prophunt', 'apollyon']
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'features', 'feat_table.h'), encoding='utf-8', errors='replace') as f: FEATS = f.read()
 MAP = os.environ.get('FHTWO_MAP', '1258282353')      # some maps have no online part for a mode ("Map does not support online features"): not a random one. This is The Shard
 WAYS = ((100, 0), (0, 100), (-100, 0), (0, -100), (70, 70), (-70, -70), (70, -70), (-70, 70))
@@ -51,7 +51,10 @@ if __name__ == '__main__':
                 for c in ('fh_ffa 1', 'fh_keepround -1', 'fh_feat lock 1', 'fh_rule Sprint 0', 'fh_rule Sprint -1', 'fh_ffa 0', 'fh_ffa 1', 'fh_feat lock 0', 'fh_boosts 1', 'fh_ffa 0', 'fh_teleport me to 2', 'fh_respawn me', 'fh_keepround 0'):
                     out(A, c); play(c, 3)
             if p == 'modifiers':
-                match('Elimination', 'fh_mods clear', 'fh_mods add Burns to death', 'fh_mods add HP++ from attacks', sizes=(2, 2)); play(p, 8); same('modifiers of every fighter', on(A), on(B))
+                match('Elimination', 'fh_mods clear', 'fh_mods add Burns to death', 'fh_mods add HP++ from attacks', sizes=(2, 2)); play(p, 8); x = on(A), on(B)
+                for _ in range(3):
+                    if x[0] != x[1]: time.sleep(5); x = on(A), on(B)      # (a round ended between the two questions)
+                same('modifiers of every fighter', *x)
                 out(A, 'fh_mods add Unblockable attacks'); play('added', 5); out(A, 'fh_mods clear'); play('cleared', 5)
             if p == 'survival':
                 match('Elimination', 'fh_gamemode survival', 'fh_survival mates 1', sizes=(2, 1)); play(p, 14); out(A, 'fh_survival'); out(B, 'fh_survival')
@@ -63,6 +66,10 @@ if __name__ == '__main__':
                 A.cmd('fh_survival safe 0'); out(A, 'fh_survival')
                 for c in ('fh_survival fall 1', 'fh_survival fall 2'): out(A, c)
                 play('both fell', 10); out(A, 'fh_survival'); out(B, 'fh_survival')
+            if p == 'survival8':                          # a team of eight (the bots count as players): more enemies, everybody with his own shop
+                out(A, 'fh_survival players 8'); match('Elimination', 'fh_gamemode survival', 'fh_survival mates 1', 'fh_survival safe 1', sizes=(8, 1)); [g.cmd('fh_profile 150 300') for g in (A, B) if '--profile' in sys.argv]; play(p, 8); out(A, 'fh_survival'); out(B, 'fh_survival'); out(A, 'fh_survival players')
+                for k in range(3):
+                    out(A, 'fh_survival killall'); play('wave %d over' % k, 5); print('   ', A.cmd('fh_survival offers 2')[:2], flush=True); A.cmd('fh_survival next'); play('next wave %d' % k, 4); out(A, 'fh_survival'); out(B, 'fh_survival')
             if p == 'lastman': match('Elimination', 'fh_gamemode lastman', sizes=(4, 4)); out(A, 'fh_boosts'); out(B, 'fh_boosts'); play(p, 26); out(A, 'fh_lastman'); out(B, 'fh_lastman')
             if p == 'prophunt': match('Elimination', 'fh_gamemode prophunt', sizes=(3, 3)); play(p, 26); out(A, 'fh_prophunt'); out(B, 'fh_prophunt')
             if p == 'feats':                               # the PC that joined attacks and asks for feats of other heroes in it: each goes off without a move, after half a second. With FHTWO_LAG="70 40"
@@ -150,8 +157,28 @@ if __name__ == '__main__':
                     q = A.log_size(); out(A, 'fh_fighter win %d' % (1 + r % 2)); A.wait_log(r'round event 1 arg', 60, since=q); time.sleep(3); ok('round %d' % (r + 2)); play('round %d' % (r + 2), 4)
             if p == 'plain': match('Elimination', sizes=(2, 2)); play(p, 6)      # after another part: does the match before leave something behind?
             if p == 'looks':
-                for g in (A, B): out(g, 'fh_looks 1')
-                match('Elimination', sizes=(2, 2)); play(p, 12)
+                was = {}
+                for g in (A, B):                           # (a saved setting of the player: as it was at the end)
+                    with open(os.path.join(g.GAME, 'FHUnchained', 'offline.ini'), encoding='utf-8-sig') as f: was[g] = (re.search(r'(?m)^mixed_armor=(\d)', f.read()) or [0, '0'])[1]
+                    out(g, 'fh_looks 1')
+                try: match('Elimination', sizes=(2, 2)); play(p, 12)
+                finally:
+                    for g in (A, B): g.send('fh_looks ' + was[g])
+            if p == 'weapon':                              # the joined player has a soldier's sword (Mixed looks): both PCs see it
+                ini = os.path.join(B.GAME, 'FHUnchained', 'save', 'mixed_looks.ini'); keep = ini + '.test'; shutil.copyfile(ini, keep) if os.path.exists(ini) else None
+                with open(os.path.join(B.GAME, 'FHUnchained', 'looks_list.txt'), encoding='utf-8', errors='replace') as f: L = f.read()
+                w = re.search(r'(?m)^Soldiers\|weapon\|(\d+)\|Footman, knight: sword and shield\|', L)[1]
+                try:
+                    for g in (A, B): out(g, 'fh_looks 1')
+                    for h in sorted({l.split('|')[0] for l in L.splitlines()[1:] if '|slots|' in l}): B.cmd('fh_looks %s weapon %s' % (h, w), 8)
+                    q = (A.log_size(), B.log_size()); match('Elimination'); play(p, 10)
+                    for g, s0 in zip((A, B), q):
+                        l = [x.split('] ', 1)[1][:170] for x in g.log_since(s0) if '~ looks:' in x and w in x]; print('   %s:' % 'AB'[g is B], l[:3], flush=True)
+                        if not l and g is B: bad.append('he does not have the weapon')      # (the other PC gets his finished fighter and says nothing)
+                    for g in (A, B): g.send('fh_shot ' + paths.report('lan_weapon_%s.bmp' % 'AB'[g is B]).replace('\\', '/'))
+                finally:
+                    if os.path.exists(keep): os.replace(keep, ini)
+                    elif os.path.exists(ini): os.remove(ini)
             if p == 'editor':                              # A builds with the map editor's keys (fh_uikey: the overlay only) while B walks about; then both walk among the objects
                 match('Elimination'); out(A, 'fh_timer 900'); out(A, 'fh_keepround -1')
                 def key(k, ms=80, wait=.35): A.send('fh_uikey %s %d' % (k, ms)); time.sleep(ms / 1000 + wait)

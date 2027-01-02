@@ -15,6 +15,9 @@ static void conlog(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vprint
 static int rd_ok(const void *p, size_t n) { (void)p; (void)n; return 1; }
 static int g_test_in_match;                   /* test switch: "a match is running" */
 static int mods_in_match(void) { return g_test_in_match; }
+static uint32_t g_test_sim;
+static uint32_t sim_time(void) { return g_test_sim; }
+static uint32_t sim_seen(void) { return g_test_sim; }
 static uint8_t *handle_obj(void *h) { (void)h; return NULL; }
 #define install_detour_to(first, ...) install_detour(__VA_ARGS__)
 static void *install_detour(uint8_t *t, const uint8_t *e, size_t n, void *h, const char *nm) { (void)t; (void)e; (void)n; (void)h; (void)nm; return NULL; }
@@ -24,16 +27,44 @@ static void console_print(void *c, const char *t) { (void)c; printf("console: %s
 static char g_sent[64][1500]; static int g_sent_len[64], g_nsent;
 static void link_send_all(const char *msg, int len) { memcpy(g_sent[g_nsent], msg, len); g_sent[g_nsent][len] = 0; g_sent_len[g_nsent++] = len; }
 static uint64_t g_test_loads[32]; static int g_test_loads_n;    /* dl_load stub (dataload.c is not in the test) */
+static int dl_load_inner(uint64_t h, uint64_t id) { (void)h; (void)id; return 1; }
 static int dl_load(uint64_t id) { if (g_test_loads_n < 32) g_test_loads[g_test_loads_n++] = id; return 1; }
+static int dl_waiting(void) { return 0; }
+static void cache_check(const char *where) { (void)where; }
 #include "moves.c"
+static int mvc_fighters(uint64_t *out, int max) { (void)out; (void)max; return 0; }
+static LONG mvg_match(void) { return 1; }
+/* every part of a pass works on the places mvs_scan found: here each is called on its own */
+static void t_scan(void) { mvs_scan(g_mv_cur, g_mv_cur_n, NULL, 0); }
+#define mv_link_pass() (t_scan(), mv_link_pass())
+#define mvr_pass() (t_scan(), mvr_pass())
+#define mv_anim_pass() (t_scan(), mv_anim_pass())
+#define md_pass() (t_scan(), md_pass())
+static int om_install(void) { return 1; }                       /* oldmoves.c is not in the test */
+static uint8_t *g_fk_endless;                                    /* a move without an end */
+static uint8_t fk_timed(uint8_t *n) { return n != g_fk_endless; }
+/* a function of the game at this rva in the fake image: goes to fn */
+static void fk_fn(uint32_t rva, void *fn) {
+    DWORD o; uint8_t *p = g_game_base + rva;
+    VirtualProtect(p, 16, PAGE_EXECUTE_READWRITE, &o);
+    p[0] = 0x48; p[1] = 0xB8; memcpy(p + 2, &fn, 8); p[10] = 0xFF; p[11] = 0xE0;      /* mov rax, fn / jmp rax */
+}
+static uint8_t *fk_handle(LONG refs);
+static uint8_t *g_fk_h;                                          /* the handle the game gives for an object */
+static uint8_t *fk_handle_of(void *mgr, uint8_t *obj) { (void)mgr; *(uint8_t **)g_fk_h = obj; InterlockedIncrement((volatile LONG *)(g_fk_h + 8)); return g_fk_h; }
+static void fk_hfree(void *mgr, uint8_t *h) { (void)mgr; (void)h; }
+static uint8_t *g_fk_state;
+static uint8_t *fk_history(uint8_t *ring, uint8_t *now, uint32_t slot) { (void)ring; (void)now; return slot == 3 ? g_fk_state : NULL; }
 
 /* Added links (movelink.c) on fake game objects: a fake image (vtables, "lea rax,[header]; ret" stubs, class
  * headers with sizes) and fake move nodes, links, timings, a composite condition with 2 children and a target
  * handle. Checks install, the condition copies bound to dst, window/clamp/force, reinstall when the line changes,
  * restore on node death and exact restore when the line goes away. */
+static uint8_t g_fk_graph[0x100];                                /* the graph the fake moves are in */
 static uint8_t *fk_obj(uint32_t vt_rva, size_t size) {
     uint8_t *o = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, size);
     *(uint8_t **)o = g_game_base + vt_rva;
+    if (vt_rva == MV_RVA_NODE_VT) { *(uint8_t **)(o + 0x28) = g_fk_graph; *(uint32_t *)(o + 0x20) = 5; g_mv_rdy_ms = 0; }
     return o;
 }
 static void fk_class(uint32_t vt_rva, uint32_t stub_rva, uint32_t hdr_rva, uint32_t size) {
@@ -47,7 +78,7 @@ static int test_link_install(void) {
     int bad = 0;
     uint8_t *img = VirtualAlloc(NULL, 0x6000000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!img) { printf("link install: no fake image\n"); return 1; }
-    g_game_base = img;
+    g_game_base = img; fk_fn(0x012060BC, fk_timed);
     enum { VT_BR = 0x1000, VT_TM = 0x1100, VT_COMP = 0x1200, VT_LEAF = 0x1300, HDR_LEAF = 0x400E000 };
     fk_class(VT_BR, 0x2000, MV_HDR_BRANCHING, 0x98);
     fk_class(VT_TM, 0x2010, MV_HDR_BR_TIMING, 0x30);
@@ -183,6 +214,42 @@ static int test_link_install(void) {
     ct = *(uint8_t **)((*(uint8_t ***)(na + 0x60))[2] + 0x80);
     CHK(*(int32_t *)(ct + 0xC) == 1 && *(int32_t *)(ct + 0x10) == 20 && g_mvl_inst[0].pct == 100.0f, "speed gone: reinstalled at 100 (1-20)");
     g_mvl_want_n = 0; mv_link_pass();
+    /* a move the game is still setting up is left alone: a link that isn't bound to it yet, no graph yet, or bound only just now */
+    mvl_put(g_mvl_want, &g_mvl_want_n, &w0);
+    arr_a[1] = fk_obj(VT_BR, 0x98); g_mv_dirty = 0; mv_link_pass(); CHK(*(uint32_t *)(na + 0x68) == raw_a && !g_mvl_inst_n && g_mv_dirty, "a link not bound yet: waits, and asks again");
+    arr_a[1] = (uint8_t *)0x2000; *(uint8_t **)(na + 0x28) = NULL; mv_link_pass(); CHK(*(uint32_t *)(na + 0x68) == raw_a && !g_mvl_inst_n, "not in a graph yet: waits");
+    *(uint8_t **)(na + 0x28) = g_fk_graph; mv_not_ready(na); g_mv_rdy_ms = 60; mv_link_pass(); CHK(*(uint32_t *)(na + 0x68) == raw_a && !g_mvl_inst_n, "bound only just now: waits");
+    Sleep(90); mv_link_pass(); g_mv_rdy_ms = 0; CHK((*(uint32_t *)(na + 0x68) & 0x3FFF) == 3, "ready: installed");
+    g_mvl_want_n = 0; mv_link_pass();
+    /* a button of our own: before the move's links, the copied one after them, the masks along; no condition but the button */
+    fk_fn(0x0076C6E8, fk_handle_of); fk_fn(MV_RVA_HFREE, fk_hfree); g_fk_h = fk_handle(0);
+    *(uint8_t **)(nb + 0x318) = fk_handle(2); *(uint8_t **)(na + 0x318) = fk_handle(2);
+    struct mv_xlink wb;
+    CHK(mvl_add_parse("add 45627382 d3748d2b guardbreak 6 15 ; x", &wb) == 1 && wb.dst == A && wb.tmpl == B && wb.k == -3 && wb.start == 6 && wb.end == 15, "add line");
+    CHK(mvl_add_parse("add 1 2 heavy_l", &wb) == 1 && wb.start == 0 && wb.end == 9999 && mvl_add_parse("add 1 2 jump", &wb) == -1 && mvl_add_parse("add 1 2 light 5", &wb) == -1 && mvl_add_parse("added 1", &wb) == 0, "other add lines");
+    mvl_add_parse("add 45627382 d3748d2b guardbreak 6 15", &wb);
+    mvl_put(g_mvl_want, &g_mvl_want_n, &w0); mvl_put(g_mvl_want, &g_mvl_want_n, &wb);
+    mv_link_pass();
+    arr = *(uint8_t ***)(na + 0x60); cl = arr[0]; cc = *(uint8_t **)(cl + 0x38); ct = *(uint8_t **)(cl + 0x80);
+    uint8_t *mk = *(uint8_t **)(na + 0x78);
+    CHK((*(uint32_t *)(na + 0x68) & 0x3FFF) == 4 && arr[1] == arr_a[0] && arr[2] == arr_a[1] && *(uint8_t **)(arr[3] + 0x50) == tgt, "button, the move's two, the copied one");
+    CHK(mk[0] == 0xFF && !memcmp(mk + 0x48, m78a, 2 * 0x48) && mk[3 * 0x48] == 0xA0 && (*(uint32_t *)(na + 0x80) & 0x3FFF) == 4, "the masks in the same order, the button's always open");
+    CHK(*(uint8_t **)(cl + 0x50) == nb && *(uint8_t **)(cl + 0x58) == na && *(uint8_t **)(cl + 0x88) == na && *(uint32_t *)(cl + 0x40) == 0 && *(LONG *)(g_fk_h + 8) == 1, "goes to the other move, one reference");
+    CHK(*(int32_t *)(ct + 8) == 2 && *(int32_t *)(ct + 0xC) == 6 && *(int32_t *)(ct + 0x10) == 15 && *(int32_t *)(ct + 0x20) == 0 && *(uint8_t **)(ct + 0x18) == na, "its window, taken at once");
+    CHK(cc && *(uint8_t **)cc == g_game_base + MV_VT_INPUTCOND && *(uint32_t *)(cc + 0x40) == 1 && *(uint8_t **)(cc + 0x10) == na + 0x58 && !cc[0xC], "asks for the guardbreak");
+    { int other = 0; for (int o = 0x18; o < 0xC8; o += 4) other += o != 0x40 && *(uint32_t *)(cc + o); CHK(!other, "and for nothing else"); }
+    uint8_t **keep = arr; mv_link_pass(); CHK(*(uint8_t ***)(na + 0x60) == keep, "unchanged: no reinstall");
+    mvl_node_dying(nb); CHK(*(uint8_t ***)(na + 0x60) == arr_a && *(LONG *)(g_fk_h + 8) == 0 && *(uint8_t **)(na + 0x78) == m78a, "its move goes away: as it was");
+    g_fk_endless = na; mv_link_pass(); arr = *(uint8_t ***)(na + 0x60);
+    CHK((*(uint32_t *)(na + 0x68) & 0x3FFF) == 4 && !*(uint8_t **)(arr[0] + 0x80) && !*(uint8_t **)(arr[3] + 0x80), "a move without an end: links without a timing");
+    g_fk_endless = NULL;
+    /* the game makes the masks when our button and link are in already: its own two are back at their places after */
+    g_mvl_want_n = 0; mv_link_pass(); *(uint32_t *)(na + 0x80) = 2u << 14; mvl_put(g_mvl_want, &g_mvl_want_n, &w0); mvl_put(g_mvl_want, &g_mvl_want_n, &wb); mv_link_pass();
+    { uint8_t *m4 = HeapAlloc(GetProcessHeap(), 0, 4 * 0x48); for (int k = 0; k < 4; k++) memset(m4 + k * 0x48, k + 1, 0x48);
+      *(uint8_t **)(na + 0x78) = m4; *(uint32_t *)(na + 0x80) = (4u << 14) | 4; g_mvl_want_n = 0; mv_link_pass();
+      CHK((*(uint32_t *)(na + 0x80) & 0x3FFF) == 2 && m4[0] == 2 && m4[0x48] == 3, "masks made by the game with ours in: the own ones again"); }
+    *(uint8_t **)(na + 0x78) = m78a; *(uint32_t *)(na + 0x80) = raw80a; mvl_put(g_mvl_want, &g_mvl_want_n, &w0); mvl_put(g_mvl_want, &g_mvl_want_n, &wb);
+    g_mvl_want_n = 0; mv_link_pass(); CHK(*(uint32_t *)(na + 0x68) == raw_a && !g_mvl_inst_n, "button taken away: exact restore");
 #undef CHK
     mv_untrack(na); mv_untrack(nb); mv_untrack(tgt);
     g_game_base = (uint8_t *)0x140000000ULL;
@@ -208,7 +275,7 @@ static int test_anim_install(void) {
     int bad = 0;
     uint8_t *img = VirtualAlloc(NULL, 0x6000000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!img) { printf("anim install: no fake image\n"); return 1; }
-    g_game_base = img;
+    g_game_base = img; fk_fn(0x012060BC, fk_timed);
     uint8_t *ha = fk_handle(5), *hb = fk_handle(3), *hc = fk_handle(4), *hb2 = fk_handle(2);
     uint8_t *na = fk_node(0xA1, ha), *nb = fk_node(0xB1, hb), *nc = fk_node(0xC1, hc);
     g_mv_enabled = 1; g_link_role = 0; g_mva_own_n = g_mva_mod_n = 0;
@@ -257,8 +324,8 @@ static uint8_t *fk_branch(uint8_t *target, int type, int start, int end) {
 }
 static void fk_links(uint8_t *n, int len, uint8_t *b0, uint8_t *b1) {
     uint8_t **arr = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 16); int c = 0;
-    if (b0) arr[c++] = b0;
-    if (b1) arr[c++] = b1;
+    if (b0) { arr[c++] = b0; *(uint8_t **)(b0 + 0x58) = n; }
+    if (b1) { arr[c++] = b1; *(uint8_t **)(b1 + 0x58) = n; }
     *(uint8_t ***)(n + 0x60) = arr; *(uint32_t *)(n + 0x68) = (2u << 14) | c; *(int32_t *)(n + 0x2F0) = len;
 }
 static int test_link_api(void) {
@@ -266,7 +333,7 @@ static int test_link_api(void) {
     if (!mvdb_ready()) { printf("link api: no movedb\n"); return 1; }
     uint8_t *img = VirtualAlloc(NULL, 0x6000000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!img) { printf("link api: no fake image\n"); return 1; }
-    g_game_base = img;
+    g_game_base = img; fk_fn(0x012060BC, fk_timed);
     fk_class(0x1000, 0x2000, MV_HDR_BRANCHING, 0x98);
     fk_class(0x1100, 0x2010, MV_HDR_BR_TIMING, 0x30);
     const uint64_t LL = 0x45627382ULL, RL = 0x45627228ULL, LH = 0xd3748d2bULL, TH = 0xd3748d91ULL;
@@ -341,7 +408,7 @@ static int test_replace(void) {
     int bad = 0;
     uint8_t *img = VirtualAlloc(NULL, 0x6000000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!img) { printf("replace: no fake image\n"); return 1; }
-    g_game_base = img;
+    g_game_base = img; fk_fn(0x012060BC, fk_timed);
 #define CHK(cond, what) do { if (!(cond)) { printf("replace: %s\n", what); bad = 1; } } while (0)
     uint64_t d = 0, s = 0;
     CHK(mvr_parse("replace 2b6df5fdf 6098f64f ; x", &d, &s) == 1 && d == 0x2b6df5fdfULL && s == 0x6098f64fULL, "parse");
@@ -377,6 +444,17 @@ static int test_replace(void) {
     CHK(mvr_pass() == 0 && !g_mvr_tab && hook_LinkTarget(la, ctx) == a, "src gone: nothing left");
     mv_track(b); g_mvr_own_n = 0; mvr_put(g_mvr_own, &g_mvr_own_n, 0xA1, 0xB1);
     CHK(mvr_pass() == 2 && hook_LinkTarget(la, ctx) == b, "src back");
+    /* a LAN match: only from the time on when every PC has it (real moves: the pass has to know whose they are) */
+    { const uint64_t WA = 0x45627382ULL, OTHER = 0xd374a39cULL; *(uint64_t *)(a + 0x18) = WA; *(uint64_t *)(b + 0x18) = OTHER; g_mvr_own_n = 0; mvr_put(g_mvr_own, &g_mvr_own_n, WA, OTHER);
+      g_link_role = 1; g_peers[0].ip = 0x0A000002; g_peers[0].seen = GetTickCount64(); g_test_sim = 5000;
+      mvg_reset(); mvg_begin(); mvr_pass(); mvg_end(); CHK(hook_LinkTarget(la, ctx) == b, "only a stranger looking for a session: at once");
+      mvg_recv("1,a2"); mvg_begin(); mvr_pass(); mvg_end(); mvg_tick();
+      CHK(mvr_lookup(a) == NULL && hook_LinkTarget(la, ctx) == a && g_mvg_n == 1 && g_mvg[0].ready && !g_mvg[0].on, "LAN: loaded here, but not there yet: its own move");
+      char m[80]; snprintf(m, sizeof(m), "1,a2|%llx,%llx,%u", (unsigned long long)g_mvg[0].dst, (unsigned long long)g_mvg[0].src, g_mvg[0].sig); mvg_recv(m); Sleep(120); mvg_tick();
+      CHK(g_mvg[0].on == 5000 + MVG_LEAD && hook_LinkTarget(la, ctx) == a, "LAN: everybody has it, the time is set");
+      g_test_sim = 5000 + MVG_LEAD; CHK(hook_LinkTarget(la, ctx) == b, "LAN: from then on"); g_test_sim -= 33; CHK(hook_LinkTarget(la, ctx) == a, "LAN: a step back: not yet");
+      g_link_role = 0; g_peers[0].ip = 0; g_test_sim = 0; mvg_begin(); mvr_pass(); mvg_end(); CHK(hook_LinkTarget(la, ctx) == b, "alone: at once");
+      *(uint64_t *)(a + 0x18) = 0xA1; *(uint64_t *)(b + 0x18) = 0xB1; g_mvr_own_n = 0; mvr_put(g_mvr_own, &g_mvr_own_n, 0xA1, 0xB1); mvr_pass(); }
     mvr_put(g_mvr_mod, &g_mvr_mod_n, 0xA1, 0xC1); mvr_pass();
     CHK(hook_LinkTarget(la, ctx) == c, "a mod's line wins"); mv_mod_clear(); mvr_pass();
     CHK(hook_LinkTarget(la, ctx) == b, "mods cleared: the file's line");
@@ -384,8 +462,8 @@ static int test_replace(void) {
     g_mvr_own_n = 0;
     for (int i = 0; i < MV_REPLS; i++) mvr_put(g_mvr_own, &g_mvr_own_n, 0xFFFFFFFF0ULL + i, 0xEFFFFFFF0ULL + i);
     CHK(!mvr_put(g_mvr_own, &g_mvr_own_n, 1, 2), "full list refused");
-    g_nsent = 0; g_link_role = 1; link_send_moverepls(); g_link_role = 2; moves_repl_link_recv(g_sent[0] + 14, 0x0A000001);
-    CHK(g_mvr_host_n == MV_REPLS && g_sent_len[0] < 1400 && !memcmp(g_mvr_host, g_mvr_own, sizeof(g_mvr_own)), "LAN round trip");
+    g_nsent = 0; g_link_role = 1; link_send_moverepls(); g_link_role = 2; for (int i = g_nsent - 1; i >= 0; i--) { CHK(g_sent_len[i] < 1300, "a LAN part is too long"); moves_repl_link_recv(g_sent[i] + 14, 0x0A000001); }
+    CHK(g_nsent == 5 && g_mvr_host_n == MV_REPLS && !memcmp(g_mvr_host, g_mvr_own, sizeof(g_mvr_own)), "LAN round trip");
     CHK(!mv_mod_replace(0xA1, 0xB1), "a client's mods must refuse");
     g_mvr_host_n = 0; g_mvr_host_at = 0; g_link_role = 0; g_mvr_own_n = 0; mvr_pass();
     CHK(!g_mvr_tab, "all removed");
@@ -397,6 +475,57 @@ static int test_replace(void) {
     return bad;
 }
 
+/* private copies (movecopy.c): the lines, the LAN, which copy for which fighter */
+static int test_copies(void) {
+    int bad = 0;
+    uint8_t *img = VirtualAlloc(NULL, 0x6000000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!img) { printf("copies: no fake image\n"); return 1; }
+    g_game_base = img; fk_fn(0x012060BC, fk_timed);
+#define CHK(cond, what) do { if (!(cond)) { printf("copies: %s\n", what); bad = 1; } } while (0)
+    struct mv_copy x;
+    CHK(mvc_parse("copy c0000000d3748d14 49b6ba72 chain d3748d14 react ; c", &x) == 1 && x.kind == MVC_KIND_COPY && x.id == 0xc0000000d3748d14ULL && x.src == 0x49b6ba72 && x.own == 0xd3748d14 && x.flags == MVC_REACT, "copy line");
+    CHK(mvc_parse("moveset 430e193f 49b680e6", &x) == 1 && x.kind == MVC_KIND_SET, "moveset line");
+    CHK(mvc_parse("replace 12 c000000000000012 for 430e193f", &x) == 1 && x.kind == MVC_KIND_FOR && x.own == 0x430e193f, "replace for");
+    CHK(mvc_parse("voice 12 off", &x) == 1 && x.kind == MVC_KIND_VOICE && x.src == 3, "voice line");
+    CHK(mvc_parse("replace 12 13", &x) == 0 && mvc_parse("move 12 speed 50", &x) == 0 && mvc_parse("", &x) == 0, "other lines are not taken");
+    static const char *const no[] = { "copy 12 13", "copy c000000000000012", "copy c000000000000012 c000000000000013", "copy c000000000000012 13 chain", "copy c000000000000012 13 fast", "moveset 12 12", "moveset 12", "voice 12 loud", "replace 12 13 for" };
+    for (size_t i = 0; i < sizeof(no) / sizeof(no[0]); i++) CHK(mvc_parse(no[i], &x) == -1, no[i]);
+    CHK(MVC_SUB_ID(0xc0000000d3748d14ULL, 0xd3748dbcULL) == 0xcd2376f0d3748d14ULL || MVC_MOVE(MVC_SUB_ID(0xc0000000d3748d14ULL, 0xd3748dbcULL)) == 0xd3748d14, "a recovery's id keeps the move it stands for");
+    /* as many lines as there can be, in parts, out of order, twice */
+    g_mvc_own_n = 0;
+    for (int i = 0; i < MV_COPIES; i++) { char l[120]; snprintf(l, sizeof(l), i % 3 ? "copy c00000033ffff%03x 3ffff%04x chain 33ffff%03x react" : "replace 33ffff%03x 3ffff%04x for 3ffffffff", i, i + 1, i); CHK(mvc_parse(l, &x) == 1 && mvc_put(g_mvc_own, &g_mvc_own_n, &x), l); }
+    CHK(!mvc_put(g_mvc_own, &g_mvc_own_n, &(struct mv_copy){ 0xc000000000000001ULL, 2, 0, 0, 0 }), "a full list takes no more");
+    g_mv_enabled = 1; g_nsent = 0; g_link_role = 1; link_send_movecopies(); g_link_role = 2;
+    for (int k = 0; k < 2; k++) for (int i = g_nsent - 1; i >= 0; i--) { CHK(g_sent_len[i] < 1300, "a LAN part is too long"); moves_copy_link_recv(g_sent[i] + 14, 0x0A000001); }
+    struct mv_copy s[MV_COPIES]; memcpy(s, g_mvc_own, sizeof(s)); qsort(s, MV_COPIES, sizeof(s[0]), mvc_cmp);
+    CHK(g_mvc_host_n == MV_COPIES && !memcmp(s, g_mvc_host, sizeof(s)), "LAN round trip");
+    g_mvc_own_n = 0; g_nsent = 0; g_link_role = 1; link_send_movecopies(); g_link_role = 2; moves_copy_link_recv(g_sent[0] + 14, 0x0A000001); CHK(!g_mvc_host_n, "an empty list");
+    g_link_role = 0;
+    /* routes: in the copy its recovery; for one hero only; anybody else the move itself */
+    fk_fn(MVC_RVA_HISTORY, fk_history);
+    static uint8_t a[0x500], b[0x500], copy[0x500], other[0x500], set[0x40], state[0x600], ring[0x40], par[0xA0], info[0x80], link[0x60];
+    *(uint64_t *)(copy + 0x18) = 0xc0000000d3748d14ULL; *(uint64_t *)(other + 0x18) = 0xd3748d14; *(uint64_t *)(set + 0x18) = 0x430e193f;
+    *(uint8_t **)(par + 8) = ring; *(uint32_t *)(ring + 0x24) = 3; *(uint8_t **)(info + 0x50) = par; g_fk_state = state; *(uint8_t **)(state + 0x558) = set; *(uint8_t **)(link + 0x50) = a;
+    struct mvc_rt *t = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*t));
+    mvc_rt_put(t, a, 0xc0000000d3748d14ULL, b, 0);
+    mvc_rt_publish(t); orig_LinkTarget = t_lt;
+    *(uint8_t **)(state + 0x568) = copy; CHK(hook_LinkTarget(link, info) == b, "in the copy: its own recovery");
+    *(uint64_t *)(copy + 0x18) = 0xc1111110d3748d14ULL; CHK(hook_LinkTarget(link, info) == b, "in a recovery of it too");
+    *(uint8_t **)(state + 0x568) = other; CHK(hook_LinkTarget(link, info) == a, "in any other move: the game's");
+    *(uint8_t **)(state + 0x568) = NULL; CHK(hook_LinkTarget(link, info) == a, "in none: the game's");
+    *(uint8_t **)(info + 0x50) = NULL; CHK(hook_LinkTarget(link, info) == a, "nobody's: the game's"); *(uint8_t **)(info + 0x50) = par;
+    t = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*t)); mvc_rt_put(t, a, 0x430e193f, b, 0); mvc_rt_publish(t);
+    CHK(hook_LinkTarget(link, info) == b, "only for one root set: he has it"); *(uint64_t *)(set + 0x18) = 0x49b680e6; CHK(hook_LinkTarget(link, info) == a, "another hero: the move itself");
+    mvc_node_dying(b); *(uint64_t *)(set + 0x18) = 0x430e193f; CHK(hook_LinkTarget(link, info) == a, "the copy is gone: the move itself");
+    mvc_rt_publish(NULL); CHK(!g_mvc_rt, "no table");
+    /* whole movesets: the set that is used instead */
+    g_mvc_swap[0].from = a; g_mvc_swap[0].to = b; g_mvc_swap_n = 1; CHK(mvc_set_for(a) == b && mvc_set_for(other) == other, "moveset"); g_mvc_swap_n = 0; CHK(mvc_set_for(a) == a, "moveset off");
+#undef CHK
+    orig_LinkTarget = NULL; g_game_base = (uint8_t *)0x140000000ULL;
+    if (!bad) printf("private copies ok\n");
+    return bad;
+}
+
 /* LAN on fake nodes: a PC that joined uses the host's added links and animation copies (not its own); a match keeps
  * the ones it started with when the host changes them, and takes the new ones when it ends; the host (with a peer
  * seen) keeps its own during a match too. */
@@ -404,7 +533,7 @@ static int test_lan_freeze(void) {
     int bad = 0;
     uint8_t *img = VirtualAlloc(NULL, 0x6000000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!img) { printf("lan: no fake image\n"); return 1; }
-    g_game_base = img;
+    g_game_base = img; fk_fn(0x012060BC, fk_timed);
     fk_class(0x1000, 0x2000, MV_HDR_BRANCHING, 0x98);
     fk_class(0x1100, 0x2010, MV_HDR_BR_TIMING, 0x30);
     uint8_t *ht = fk_handle(3), *hs = fk_handle(3), *hd = fk_handle(5);
@@ -459,13 +588,19 @@ static int test_lan_freeze(void) {
 static int test_heroload(void) {
     int bad = 0;
     g_link_role = 0; g_mv_enabled = 1; g_mva_own_n = g_mva_mod_n = 0; g_mva_inst_n = 0; g_mva_cur_n = 0;
-    g_test_loads_n = 0; g_mva_heroload_n = 0;
+    g_test_loads_n = 0; g_mva_heroload_n = 0; g_mva_queued = 0;
     mva_put(g_mva_own, &g_mva_own_n, 0xd3748d91ULL, 0xd374942fULL);      /* Warden TH <- Shugoki TH (not loaded) */
     g_test_in_match = 0;
     mv_anim_pass();
+    for (int i = 0; i < 100; i++) mva_queue_tick();      /* (one after the other) */
     if (g_test_loads_n) { printf("heroload: loaded outside a match\n"); bad = 1; }
     g_test_in_match = 1;
-    mv_anim_pass(); mv_anim_pass();
+    mv_anim_pass();
+    for (int i = 0; i < 100; i++) mva_queue_tick();      /* (one after the other) */
+    if (g_test_loads_n) { printf("heroload: loaded for a move nobody here has\n"); bad = 1; }
+    uint8_t *wth = fk_node(0xd3748d91ULL, fk_handle(2)); mv_track(wth);
+    mv_anim_pass(); mv_anim_pass(); mv_untrack(wth);
+    for (int i = 0; i < 100; i++) mva_queue_tick();      /* (one after the other) */
     if (g_test_loads_n != 2 || g_test_loads[0] != 0x4b65b32fULL || g_test_loads[1] != 0x26658d8e6ULL)
         { printf("heroload: want Shugoki's root set + animation content once, got %d request(s)\n", g_test_loads_n); bad = 1; }
     g_test_in_match = 0; g_mva_own_n = 0; mv_anim_pass();
@@ -482,7 +617,7 @@ static int test_undodgeable(void) {
     uint8_t *img = VirtualAlloc(NULL, 0x6000000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
     if (!img) { printf("undodgeable: no fake image\n"); return 1; }
     uint8_t *old = g_game_base;
-    g_game_base = img;
+    g_game_base = img; fk_fn(0x012060BC, fk_timed);
 #define CHK(c, what) do { if (!(c)) { bad++; printf("FAIL undodgeable: %s\n", what); } } while (0)
     uint8_t *j = img + 0x0076C654; j[0] = 0x48; j[1] = 0xB8; { void *q = (void *)fk_getbyid; memcpy(j + 2, &q, 8); } j[10] = 0xFF; j[11] = 0xE0;
     static uint8_t def[0x20], hnd[0x20], hnd2[0x20];
@@ -543,7 +678,9 @@ static int test_undodgeable(void) {
     return bad;
 }
 
+static LONG CALLBACK fk_crash(EXCEPTION_POINTERS *e) { printf("crash %lx at %p (main %p)\n", (long)e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionAddress, (void *)test_copies); return EXCEPTION_CONTINUE_SEARCH; }
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0); AddVectoredExceptionHandler(1, fk_crash);
     srand(7);
     for (int i = 0; i < 60; i++) {           /* mixed ids, all fields, odd values */
         int f = i % MV_NFIELDS;
@@ -707,6 +844,7 @@ int main(void) {
     bad |= test_link_install() + test_undodgeable();
     bad |= test_anim_install();
     bad |= test_replace();
+    bad |= test_copies();
     bad |= test_link_api();
     bad |= test_lan_freeze();
     bad |= test_heroload();

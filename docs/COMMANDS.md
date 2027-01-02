@@ -29,6 +29,8 @@ How it is written here:
 | `fh_mods` | `<add\|remove\|clear\|on\|list> <name> <1-3> <who>` | Arcade modifiers in any match: add &lt;name> [1-3] [who] [life], remove, clear, on, list, save, load |
 | `fh_selfmods` | `<1\|0>` | Host: 1 = players can give themselves modifiers (saved) |
 | `fh_afkkick` | `<1\|0>` | Kick players for inactivity (1 = on, 0 = off, default 0) |
+| `fh_closelobby` | `<1\|0>` | Close your lobby (host): nobody else can join, whoever is in stays. 1 = closed, 0 = open |
+| `fh_allowdiffver` | `<1\|0>` | Host: 0 = only players with the same version of FHUnchained can join (default), 1 = everybody (saved) |
 
 ### Fight
 
@@ -47,9 +49,10 @@ How it is written here:
 |---|---|---|
 | `fh_gear` | `<hero> <setting> <value>` | Gear, perks, looks and level of a hero, or of the one shown last (fh_gear help) |
 | `fh_looks` | `<1\|0>` | Mixed looks: any hero's armor, weapon and skin on any hero (choose in fh_overlay looks; saved) |
+| `fh_ornament` | `<hero 0-4 setting value>` | Mixed looks: move, turn and resize a hero's ornament, and wear up to four more (also other heroes') |
 | `fh_move` | `<reload\|list\|set\|anim\|link>` | Move changes: damage, speed, animations, whole moves (alone = status) |
-| `fh_oldmoves` | `<1\|0>` | Your hero's moves from the game's launch (the 12 launch heroes, not on LAN) |
-| `fh_npcmoves` | `<guardian\|captain\|king\|0>` | Your hero fights like the Breach guardian, a captain or the commander (not on LAN) |
+| `fh_oldmoves` | `<1\|0>` | Your hero's moves from the game's launch (the 12 launch heroes) |
+| `fh_npcmoves` | `<guardian\|captain\|king\|0>` | Your hero fights like the Breach guardian, a captain or the commander |
 | `fh_apollyon` | `<1\|0\|sword beta\|sword story>` | Your Warden is Apollyon, the boss of the story; sword beta (normal) or sword story: which of her two swords |
 
 ### Modes
@@ -59,6 +62,7 @@ How it is written here:
 | `fh_arcade` | `<quest name\|0>` | Custom arcade quest on the Weekly card (0 = real weekly) |
 | `fh_arcadecoop` | `<1\|0>` | Host arcade quests as LAN-joinable co-op (1 = on, 0 = off) |
 | `fh_storycoop` | `<1\|0>` | Host story missions as LAN-joinable co-op (1 = on, 0 = off) |
+| `fh_storyunlock` | `<1\|0>` | Every mission of the story is open (saved); 0 = as you finish them, from the next start |
 | `fh_gamemode` | `<name\|0>` | A game mode of a mod (host): &lt;name> or 0, alone = list |
 | `fh_prop` | `<add\|move\|tilt\|link\|remove> <name\|number\|all> <x y z heading size>` | Objects in a running match (host): add &lt;name>, move, tilt, link, remove &lt;n \| all>, list, save, load |
 
@@ -88,6 +92,7 @@ How it is written here:
 
 | Command | What follows | What it does |
 |---|---|---|
+| `fh_storyhero` | `<hero\|0>` | Play the story with another hero, with your own gear (until you close the game) |
 | `fh_help` |  | All commands; fh_help &lt;command> = what it does |
 
 ## Every form
@@ -136,6 +141,8 @@ The commands above that can be written in more than one way, and the ones of the
 | `fh_gear [hero] rep <0-99>` | the reputation |
 | `fh_gear [hero] herolevel <1-20>` | the hero's level |
 | `fh_gear [hero] <piece> <setting> <value>` | one piece only: helm, chest, arms, weapon1, weapon2, weapon3; e.g. helm look 7, helm perks 1,4 |
+| `fh_gear [hero] pieces <1-30>` | so many of each part to choose from on the gear screen; one part only: fh_gear helm pieces 4 |
+| `fh_gear [hero] helm 2 <setting> <value>` | the second helm: its look, perks, level, rarity, overcraft |
 | `fh_gear [hero] 0\|1\|reset` | back to normal, on again, forget the settings |
 | `fh_gear help` | the same list in the game. Without a hero: the one whose gear screen was open last; all = every hero. Saved in save\gear.ini |
 | `fh_looks 1\|0` | mixed looks on or off (saved); choose them in fh_overlay looks |
@@ -143,6 +150,12 @@ The commands above that can be written in more than one way, and the ones of the
 | `fh_looks <hero> 0` | all pieces of that hero normal again |
 | `fh_looks list` | writes all looks with their ids into looks_list.txt |
 | `fh_looks reload` | reads save\mixed_looks.ini again |
+| `fh_ornament <hero> <0-4> id <number>` | an extra ornament (1 to 4), also from another hero; numbers: ornaments_list.txt. 0 = the equipped one. Part of Mixed looks (fh_looks 1) |
+| `fh_ornament <hero> <0-4>\|helmet x\|y\|z <mm>` | move it: to the side, forward, up. helmet: the helmet of this hero |
+| `fh_ornament <hero> <0-4>\|helmet size <10-500>` | its size in percent |
+| `fh_ornament <hero> <0-4>\|helmet turn\|tilt\|roll <degrees>` | turn it |
+| `fh_ornament <hero> <0-4> off\|reset` | take it off; reset: place, size and turns back to normal |
+| `fh_ornament list` | writes ornaments_list.txt: number, name, heroes |
 | `fh_move reload` | reads the files in FHUnchained\movesets again |
 | `fh_move list` | the changes that are on |
 | `fh_move 1\|0` | all your changes on or off (saved; they are kept). In a LAN session the host's count |
@@ -151,12 +164,19 @@ The commands above that can be written in more than one way, and the ones of the
 | `fh_move unset ability\|move <id> [field]` | back to the game's value |
 | `fh_move anim <move id> <other move id>` | it plays the other move's animation |
 | `fh_move unanim <move id>` | its own animation again |
+| `fh_move copy <copy id> <move id> [chain <move id>] [react]` | a private copy of a move |
+| `fh_move add <in move> <move to start> <button> [start end]` | a button starts another move. Buttons: light, heavy, guardbreak, zone, dodge, feint, light_l, light_r, light_t, heavy_l, heavy_r, heavy_t, block, emote, sprint, none |
+| `fh_move moveset <root set> <other root set>` | every move of another hero |
+| `fh_move effects` | what a hit can leave behind (bleeding, fire), for fh_move set ability &lt;id> effect &lt;number> |
+| `fh_move voice <move id> other\|shout\|off` | what is heard with a move |
+| `fh_move uncopy\|unmoveset\|unvoice <id>` | without it again; a button: unadd and the same words |
 | `fh_move replace <move id> <other move id>` | the whole other move instead |
 | `fh_move unreplace <move id>` | its own move again |
 | `fh_move links <move id>` | where the move can go on, with numbers |
 | `fh_move link <move id> <other move id> <n> [start end]` | a copy of the other move's link n, open from frame start to end |
 | `fh_move unlink <move id> [<other move id> <n>]` | takes such copies away |
 | `fh_npcmoves guardian\|captain\|king\|0` | the Breach guardian, a captain, the Breach commander, off |
+| `fh_storyhero <hero>\|0` | for example fh_storyhero Raider; 0 = every mission has its own hero again. From the next mission on |
 | `fh_apollyon 1\|0` | your Warden is Apollyon from the next match on, or not |
 | `fh_apollyon sword beta\|story` | which of her two swords; beta is the normal one |
 | `fh_arcade <quest name>` | your quest on the Weekly card |
@@ -189,6 +209,7 @@ The commands above that can be written in more than one way, and the ones of the
 | `fh_prophunt shout <5-600>` | the props shout every so many seconds |
 | `fh_prophunt seeker random\|me\|bot\|<name>` | who seeks in the next round |
 | `fh_prophunt key roll\|freeze\|shout <key>` | another key, a letter or a digit (saved) |
+| `fh_survival players <2-16>` | room for that many players in team 1 from the next match on; everybody chooses team 1 |
 | `fh_survival start\|stop` | starts or ends it in the running match (host) |
 | `fh_survival next` | the next wave, while the shop is open |
 | `fh_survival marker 1\|0` | 1 = the last enemies are marked when they are far away (saved) |
@@ -287,7 +308,7 @@ The group Traps has the game's own spike traps and fires, the group Ladders has 
 
 ### Other movesets
 
-Experiments, not on a LAN, off again when the game closes.
+Off again when the game closes. On a LAN each player chooses for their own hero, from the next match on.
 
 - `fh_oldmoves 1`: your hero's moves from the game's launch. Only Warden, Peacekeeper, Lawbringer, Conqueror, Orochi, Kensei, Nobushi, Shugoki, Berserker, Raider, Valkyrie and Warlord have them.
 - `fh_npcmoves guardian`, `captain` or `king`: any hero fights like the Breach guardian, a captain or the Breach commander.
@@ -297,9 +318,13 @@ Experiments, not on a LAN, off again when the game closes.
 Easiest in OfflineTool's Moves tab. It writes the files in `FHUnchained\movesets`; `fh_move reload` reads them again. The commands do the same until the game closes, and the files use the same words (`replace <move id> <other move id>` and so on).
 
 - `set`: one value. Fields: `fh_move fields`. Also `speed` (%, 100 = normal), `length` (frames, 30 per second) and `link<N>_start`, `link<N>_end` (when link N opens and closes, frames).
-- `replace`: the whole other move, with its movement, hit and follow-ups. Up to 48.
+- `replace`: the whole other move, with its movement, hit and follow-ups. Up to 128. It is the same move: a value you change counts for the hero it belongs to, too.
+- `copy`: a private copy of a move, with values of its own. Then `replace <move id> <copy id>` plays it. `chain <move id>` = it goes on with that move's follow-ups; `react` = also what only the other hero does when hit in it. The tools make the id: `c` and the move's id, filled up with zeros to 16 digits. Its damage and so on: `ability` with an `a` instead of the `c`.
+- `add`: a button in a move starts another one. The files take `add <in move> <move to start> <button> [start end]` too.
+- `moveset`: one hero's root set instead of another's, for everybody who plays that hero. `replace <move id> <other move id> for <root set>` changes one move of it only for that hero.
+- `voice`: `other` (a shout of the hero the move comes from), `shout` (your hero's) or `off`.
 - `anim`: only the other move's animation. The other hero's moves are loaded when that hero isn't in the match, up to 6 heroes.
-- `link`: a copy of the other move's link N (where it goes and its button: a feint, a chain), if you like only open from frame `start` to `end`. Up to 8 per move, 256 in all.
+- `link`: a copy of the other move's link N (where it goes and its button: a feint, a chain), if you like only open from frame `start` to `end`. Up to 12 per move, 256 in all.
 - On a LAN everyone fights with the host's moves. Changes made during the match wait until it ends.
 
 In the Moves tab you can also:
@@ -307,7 +332,12 @@ In the Moves tab you can also:
 - change damage, stamina, bleed, unblockable, undodgeable (with the blue glow), range, hyper armor and knockback
 - change speed and recoveries, switch feints on and off
 - open **Timings**: every move's length and links, with when they open and close
-- use **Copy from another hero**: another hero's move, with or without its animation; **Animation only** keeps the values
+- use **Copy from another hero**: another hero's move with values of its own. Choose whose follow-ups come after it, what happens when you are hit in it, and the voice
+- use **A move on a button**: any move of any hero, in a dodge, standing or after a move. **What follows** shows every follow-up with its button
+- use **Whole moveset**: fight with every move of another hero
+- **Undo** and **Redo**, also after saving; **Profiles** to switch between sets of changes, or save one as a file for a friend
+
+The **Move changes** tab lists everything you changed, with the game's value.
 
 ## Game modes and mods
 
@@ -320,7 +350,7 @@ These come from the mods in `FHUnchained\mods` that belong to the package. A mod
 | `fh_lastman` | `<time 10\|marker 1>` | Last man standing: status; time &lt;minutes> of a round; marker 1 = mark the last ones |
 | `fh_mapedit` |  | Map editor: fly over the map and put objects of the game into the running match |
 | `fh_prophunt` | `<hide\|hunt\|shout\|seeker\|key>` | Prop hunt: status; hide, hunt, shout &lt;seconds>, seeker random \| me \| bot \| &lt;name>, key ... |
-| `fh_survival` | `<start\|stop\|next\|marker 1>` | Survival game mode: start \| stop \| next (wave) \| marker 1 (mark far enemies) \| status |
+| `fh_survival` | `<players 8\|start\|stop\|next\|marker 1>` | Survival game mode: players 8 (room for 8 in team 1) \| start \| stop \| next (wave) \| marker 1 (mark far enemies) \| status |
 
 Only in the modding kit, as examples with source (`FHUnchained\sdk\examples`):
 
@@ -456,7 +486,7 @@ Hidden: they work, but `fh_help` and the suggestions don't show them. They are f
 |---|---|---|
 | `fh_fxlog` | `1\|2\|0` | effects and sounds go to `fh_fx.txt`; 2 = also a picture of every parry |
 | `fh_prop` | `probe [<n>\|grid\|side\|step\|line\|walls <text>]` | what the fight's checks of the ground and the walls hit, into the log |
-| `fh_profile` | `[seconds]` | measures what costs time, into `fh_profile.txt` |
+| `fh_profile` | `[seconds] [ms]` | measures what costs time, into `fh_profile.txt`; with `ms` only in frames that took longer than that |
 | `fh_matchwatch` | `1\|0` | who changes the phase of the match, into the log |
 | `fh_revengetest` | `[ms]` | the guard against the game's big match crash: how often it was needed |
 | `fh_clothfix` | `1\|0\|check` | the faster cloth physics (`fast_cloth` in offline.ini) |
@@ -469,6 +499,8 @@ Hidden: they work, but `fh_help` and the suggestions don't show them. They are f
 | Write | What it does |
 |---|---|
 | `fh_apollyon lan` | on, the LAN way, also alone |
+| `fh_ornament now` | the extra and changed ornaments that stand on this PC now |
+| `fh_ornament reload` | reads save\ornaments.ini again |
 | `fh_looks check <hero>` | what the hero's loadouts get, to compare |
 | `fh_feat info <feat>` | its description and the numbers of its pictures |
 | `fh_feat anim 0\|1\|2\|3` | given feats with the move of a hero who has them: 0 = without, 1 = normal, 2 = every condition once into the log, 3 = the LAN way, also alone |
@@ -479,6 +511,7 @@ Hidden: they work, but `fh_help` and the suggestions don't show them. They are f
 | `fh_npcmoves test <id hex>` | the moves of any moveset of the game |
 | `fh_revengetest <ms> noguard` | without the guard: the game can crash |
 | `fh_spectate next\|prev` | while you are fallen: watch the next or the one before |
+| `fh_storycoop start` | the host: everybody is in, start the mission (as Start the mission in the waiting room) |
 | `fh_storycoop 2` | a test mode |
 | `fh_mods icons time` | measures the icons for 5 seconds, into the log |
 | `fh_move linkwatch <move id>\|show\|0` | which links of a move the game checks while it plays, into the log |

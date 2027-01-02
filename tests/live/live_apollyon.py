@@ -6,7 +6,7 @@ import fhlive as G
 
 PROFILE = os.path.join(G.GAME, 'FHUnchained', 'save', 'profile.txt'); good = []
 def check(name, ok, more=''): good.append(bool(ok)); print('PASS' if ok else 'FAIL', name, more, flush=True)
-def moves(pos): return [m[1].strip() for m in (re.search(r'movewatch: \S+ \(team 1, player\) -> (.*?) \(', l) for l in G.log_since(pos)) if m]
+def moves(pos): return [m[1].strip() for m in (re.search(r'movewatch: \S+ \(team 1, player\) -> (.*?) \([0-9a-f]+\) at', l.replace('Apollyon (story) ', '')) for l in G.log_since(pos)) if m]
 def fighters(): return [x for x in G.cmd('fh_fighters', .5) if ' team ' in x]
 def place(x): return [float(v) for v in re.search(r' at (\S+) (\S+) (\S+)', x).groups()]
 

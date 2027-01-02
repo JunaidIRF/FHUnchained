@@ -33,6 +33,8 @@ void fhx_mod_file(char *path, const char *name) {      // movedb.json and the ar
     if (gi && !strcmp(name, "save\\gear.ini")) { snprintf(path, MAX_PATH, "%s", gi); return; }
     if (getenv("OV_PAD")) { g_pad_shown = true; g_icon_style = atoi(getenv("OV_PAD")) == 2 ? 2 : 0; }   // controller pictures (2 = PlayStation)
     const char *ll = getenv("OV_LOOKS");                // mixed armor page: a folder with looks_list.txt and mixed_looks.ini
+    if (ll && !strcmp(name, "ornaments_list.txt")) { snprintf(path, MAX_PATH, "%s\\ornaments_list.txt", ll); return; }
+    if (ll && !strcmp(name, "save\\ornaments.ini")) { snprintf(path, MAX_PATH, "%s\\ornaments.ini", ll); return; }
     if (ll && !strcmp(name, "looks_list.txt")) { snprintf(path, MAX_PATH, "%s\\looks_list.txt", ll); return; }
     if (ll && !strcmp(name, "save\\mixed_looks.ini")) { snprintf(path, MAX_PATH, "%s\\mixed_looks.ini", ll); return; }
     char exe[MAX_PATH];
@@ -58,6 +60,9 @@ int fhx_mods_have(int i, unsigned long long *id, int *level) { if (!getenv("OV_M
 int fhx_presets(char *buf, int n) { return snprintf(buf, n, "Fire night\nBots are strong") > 0 ? 2 : 0; }
 int fhx_can_change_mods(void) { return 1; }
 int fhx_in_match(void) { return getenv("OV_MATCH") != nullptr; }
+int fhx_ornament_kind(uint64_t id) { return id ? (int)(id % 447) : -1; }
+int fhx_looks_hero(const char *) { return 0; }
+int fhx_lan_fight(void) { return 0; }
 int fhx_gamemode(int i, char *name, int nn, char *desc, int dn) {      // two made-up ones
     static const char *n[] = { "survival", "lastman" }, *d[] = { "Waves of enemies, challenges for points, a shop between waves", "Everyone against everyone, the last one standing wins the round" };
     if (i == -2 && name) snprintf(name, nn, "survival");
@@ -372,6 +377,11 @@ int main(int argc, char **argv) {
         for (int i = 7; i < argc; i++)
             if (!strncmp(argv[i], "ghero=", 6))
                 for (int h = 0; h < (int)g_gh.size(); h++) if (g_gh[h].name == argv[i] + 6) { g_gear_hero = h; g_gear_level = 1; }
+        for (int i = 7; i < argc; i++) {                // glvl=<2-3> gpiece=<0-5> gno=<n>: its single pieces
+            if (!strncmp(argv[i], "glvl=", 5)) g_gear_level = atoi(argv[i] + 5);
+            if (!strncmp(argv[i], "gpiece=", 7)) g_gear_piece = atoi(argv[i] + 7);
+            if (!strncmp(argv[i], "gno=", 4)) g_gear_no = atoi(argv[i] + 4);
+        }
     }
     if (page == TOOL_LOOKS)                             // llvl=<1-3> lhero=<n> lpiece=<0-2> lsrc=<n>; waits for the pictures
         for (int i = 7; i < argc; i++) {

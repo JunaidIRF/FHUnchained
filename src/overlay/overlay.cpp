@@ -24,6 +24,7 @@
 #include <math.h>
 #include <string>
 #include <vector>
+#include <map>
 #include "imgui/imgui.h"
 #include "imgui/backends/imgui_impl_win32.h"
 #include "imgui/backends/imgui_impl_dx11.h"
@@ -42,6 +43,9 @@ void fhx_mod_file(char *path, const char *name);
 const char *fhx_player_name(void);
 int fhx_can_change_mods(void);
 int fhx_in_match(void);
+int fhx_ornament_kind(uint64_t id);                  // ornaments.c: the number of this ornament in the list, -1 = none
+int fhx_looks_hero(const char *internal);           // mixlooks.c: the hero's number there
+int fhx_lan_fight(void);
 int fhx_mouse_shared(void);
 int fhx_mouse_exclusive(void);     // the game holds the mouse to itself (a fight)
 int fhx_fighting(void);            // the player plays: no menu of the game (or one opening), no console
@@ -2271,7 +2275,14 @@ static HRESULT STDMETHODCALLTYPE hk_Present(IDXGISwapChain *sc, UINT sync, UINT 
         LeaveCriticalSection(&g_imgui_lock);
     }
     if (InterlockedExchange(&g_shot_want, 0)) take_shot(sc);
-    return o_Present(sc, sync, flags);
+    // Another window in front: Windows lets a game that can't be seen wait 100 ms in Present. In a LAN match it fell behind the other PCs then and was put out of it
+    // ("Simulation frame span too long", 2027-01-01). So there, in the background, a picture that would have to wait is left out.
+    static HWND win;
+    if (!fhx_lan_fight()) return o_Present(sc, sync, flags);
+    if (!win) { DXGI_SWAP_CHAIN_DESC d; if (SUCCEEDED(sc->GetDesc(&d))) win = d.OutputWindow; }
+    if (GetForegroundWindow() == win || (flags & DXGI_PRESENT_TEST)) return o_Present(sc, sync, flags);
+    HRESULT r = o_Present(sc, 0, flags | DXGI_PRESENT_DO_NOT_WAIT);
+    return r == DXGI_ERROR_WAS_STILL_DRAWING || r == DXGI_STATUS_OCCLUDED ? S_OK : r;
 }
 
 // ---------------------------------------------------------------- C interface

@@ -14,9 +14,9 @@
  * for in a match (moveapi.c mva_load_heroes), so they stay loaded even if that hero leaves. Readers (any game
  * thread, every frame) take no lock: the table is never changed while public, except that an entry can be emptied;
  * old tables are freed 10 s later. LAN: the host's lines go to the clients (FHU1|MOVEREPL). */
-#define MV_REPLS 48
+#define MV_REPLS 128
 #define MV_REPL_TAB 1024                        /* power of two; at most half used */
-struct mvr_tab { struct { uint8_t *d; uint8_t *volatile s; } e[MV_REPL_TAB]; int n; };
+struct mvr_tab { struct { uint8_t *d; uint8_t *volatile s; int g; } e[MV_REPL_TAB]; int n; };      /* g: from when on in a LAN match (movegate.c) */
 static struct mv_anim g_mvr_own[MV_REPLS], g_mvr_host[MV_REPLS], g_mvr_load[MV_REPLS], g_mvr_cur[MV_REPLS], g_mvr_mod[MV_REPLS];
 static int g_mvr_own_n, g_mvr_host_n, g_mvr_load_n, g_mvr_cur_n, g_mvr_mod_n;
 static struct mv_anim g_mvr_feat[MV_REPLS]; static int g_mvr_feat_n;    /* another hero's move for a given feat (features/featanim.c): on every PC, also during a LAN match */
@@ -26,22 +26,26 @@ static SRWLOCK g_mvr_lock = SRWLOCK_INIT;       /* building a table vs node dest
 static struct { struct mvr_tab *t; ULONGLONG at; } g_mvr_old[16];
 static int g_mvr_hooks;                         /* 1 = all three hooks are in */
 
-static uint8_t *mvr_tab_find(const struct mvr_tab *t, const uint8_t *d) {
+static uint8_t *mvr_tab_find(const struct mvr_tab *t, const uint8_t *d, int g) {       /* compares two tables: with the same g */
     for (unsigned h = mv_hash(d) & (MV_REPL_TAB - 1);; h = (h + 1) & (MV_REPL_TAB - 1)) {
-        if (t->e[h].d == d) return t->e[h].s;
+        if (t->e[h].d == d) return t->e[h].g == g ? t->e[h].s : NULL;
         if (!t->e[h].d) return NULL;
     }
 }
 static inline uint8_t *mvr_lookup(uint8_t *d) {
     const struct mvr_tab *t = g_mvr_tab;
-    return t && d ? mvr_tab_find(t, d) : NULL;
+    if (!t || !d) return NULL;
+    for (unsigned h = mv_hash(d) & (MV_REPL_TAB - 1);; h = (h + 1) & (MV_REPL_TAB - 1)) {
+        if (t->e[h].d == d) return mvg_open(t->e[h].g) ? t->e[h].s : NULL;
+        if (!t->e[h].d) return NULL;
+    }
 }
-static void mvr_tab_put(struct mvr_tab *t, uint8_t *d, uint8_t *s) {
+static void mvr_tab_put(struct mvr_tab *t, uint8_t *d, uint8_t *s, int g) {
     if (t->n >= MV_REPL_TAB / 2) return;
     unsigned h = mv_hash(d) & (MV_REPL_TAB - 1);
     while (t->e[h].d && t->e[h].d != d) h = (h + 1) & (MV_REPL_TAB - 1);
     if (!t->e[h].d) { t->e[h].d = d; t->n++; }
-    t->e[h].s = s;
+    t->e[h].s = s; t->e[h].g = g;
 }
 
 typedef uint8_t *(*pfn_LinkTarget)(uint8_t *link, uint8_t *ctx);
@@ -51,8 +55,18 @@ typedef uint8_t (*pfn_NodeTry)(uint8_t *node, uint8_t *ctx, uint8_t *res);
 static pfn_LinkTarget orig_LinkTarget;
 static pfn_GraphVisit orig_GraphVisit;
 static pfn_LinkNodeOf orig_LinkNodeOf;
+struct mvc_rt;                                   /* movecopy.c: a copy only for this fighter, or in this move */
+static struct mvc_rt *volatile g_mvc_rt;
+static uint8_t *mvc_route(const struct mvc_rt *t, uint8_t *n, uint8_t *info);
+static uint64_t mvc_set_of(uint64_t move);
+static int mvc_gate_src(uint64_t src, uint64_t *set);
+static uint32_t mvc_sig(uint64_t id);
+static int mvc_move_here(uint64_t move);
 static uint8_t *hook_LinkTarget(uint8_t *link, uint8_t *ctx) {
-    uint8_t *t = orig_LinkTarget(link, ctx), *s = mvr_lookup(t);
+    uint8_t *t = orig_LinkTarget(link, ctx), *s = NULL;
+    const struct mvc_rt *rt = g_mvc_rt;
+    if (rt && t) s = mvc_route(rt, t, ctx);
+    if (!s) s = mvr_lookup(t);
     return s ? s : t;
 }
 static uint8_t *hook_LinkNodeOf(uint8_t *linknode) {
@@ -60,7 +74,9 @@ static uint8_t *hook_LinkNodeOf(uint8_t *linknode) {
     return s ? s : t;
 }
 static uint64_t hook_GraphVisit(uint8_t *graph, uint8_t *target, uint8_t *ctx, uint8_t *res) {
-    uint8_t *s = mvr_lookup(target);
+    const struct mvc_rt *rt = g_mvc_rt;
+    uint8_t *s = rt && target ? mvc_route(rt, target, ctx) : NULL;
+    if (!s) s = mvr_lookup(target);
     if (!s || *(uint8_t **)(target + 0x28) != graph) return orig_GraphVisit(graph, target, ctx, res);
     /* the function's own steps, with src visited: graph slot 33 (usable now?), a root set in ctx, node slot 34 */
     if (!((pfn_NodeTry)(*(void ***)graph)[33])(graph, ctx, res) || !*(uint64_t *)(ctx + 0x20)) return 0;
@@ -150,6 +166,7 @@ static int mvr_pass(void) {
     /* a LAN match keeps what it started with (every PC must fight with the same moves) */
     int same = nw == g_mvr_cur_n && !memcmp(want, g_mvr_cur, sizeof(want[0]) * nw);
     if (!same && mv_lan_active() && mods_in_match()) { nw = g_mvr_cur_n; memcpy(want, g_mvr_cur, sizeof(want[0]) * nw); }
+    if (nw != g_mvr_cur_n || memcmp(want, g_mvr_cur, sizeof(want[0]) * nw)) g_mv_dirty = 1;      /* (movecopy.c makes the copies that stand for a move that is here: next pass) */
     memcpy(g_mvr_cur, want, sizeof(want[0]) * nw); g_mvr_cur_n = nw;
     AcquireSRWLockShared(&g_mv_lock);
     for (int i = 0; i < g_mvr_feat_n; i++) mvr_put(want, &nw, g_mvr_feat[i].dst, g_mvr_feat[i].src);
@@ -163,15 +180,25 @@ static int mvr_pass(void) {
     struct mvr_tab *t = nw ? HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*t)) : NULL;
     if (nw && !t) return 0;
     uint8_t *srcn[MV_REPLS] = { 0 };
+    uint64_t gs[MV_REPLS]; uint8_t gk[MV_REPLS], told[MV_REPLS] = { 0 }, here[MV_REPLS] = { 0 };               /* LAN: the hero each line takes from; 1 = known, 2 = and his reactions aren't here yet */
+    for (int j = 0; j < nw; j++) gk[j] = (uint8_t)mvc_gate_src(want[j].src, &gs[j]);
+    AcquireSRWLockShared(&g_mv_lock);                          /* (a given feat has its own way to begin everywhere at once: featlan.c) */
+    for (int i = 0; i < g_mvr_feat_n; i++) for (int j = 0; j < nw; j++) if (want[j].dst == g_mvr_feat[i].dst) gk[j] = 0;
+    ReleaseSRWLockShared(&g_mv_lock);
     AcquireSRWLockShared(&g_mv_set_lock);                      /* no tracked node is destroyed while this is held */
     for (int pass = 0; pass < 2 && nw; pass++)                 /* 0 = the src moves, 1 = the dst moves */
-        for (unsigned k = 0; k < MV_SET; k++) {
-            uint8_t *n = g_mv_nodes[k];
+        for (unsigned k = 0; k < g_mvs_n; k++) {
+            uint8_t *n = g_mv_nodes[g_mvs[k]];
             if (!n || n == MV_TOMB || *(uint8_t **)n != g_game_base + MV_RVA_NODE_VT) continue;
             uint64_t id = *(uint64_t *)(n + 0x18);
             for (int j = 0; j < nw; j++) {
                 if (!pass) { if (want[j].src == id && !srcn[j] && mva_handle_ok(*(uint8_t **)(n + 0x318))) srcn[j] = n; }
-                else if (want[j].dst == id && srcn[j]) mvr_tab_put(t, n, srcn[j]);
+                else if (want[j].dst == id) {
+                    if (!here[j]) here[j] = mvc_move_here(id) ? 1 : 2;
+                    int g = gk[j] ? mvg_want(mvc_set_of(id), gs[j], srcn[j] && gk[j] == 1, srcn[j] && !told[j] ? mvc_sig(want[j].src) + 1 : 0) : 0;
+                    told[j] = 1;
+                    if (srcn[j]) mvr_tab_put(t, n, srcn[j], g);
+                }
             }
         }
     AcquireSRWLockExclusive(&g_mvr_lock);
@@ -181,7 +208,7 @@ static int mvr_pass(void) {
     if (!t != !cur) changed = 1;
     else if (t) {                                              /* same entries? (an emptied one counts as missing) */
         int live = 0;
-        for (int i = 0; i < MV_REPL_TAB; i++) if (cur->e[i].d && cur->e[i].s) { live++; if (mvr_tab_find(t, cur->e[i].d) != cur->e[i].s) changed = 1; }
+        for (int i = 0; i < MV_REPL_TAB; i++) if (cur->e[i].d && cur->e[i].s) { live++; if (mvr_tab_find(t, cur->e[i].d, cur->e[i].g) != cur->e[i].s) changed = 1; }
         if (live != count) changed = 1;
     }
     if (changed) { InterlockedExchangePointer((void *volatile *)&g_mvr_tab, t); mvr_retire(cur); }
@@ -193,13 +220,14 @@ static int mvr_pass(void) {
         for (int j = 0; j < nw; j++) ready += srcn[j] != NULL;
         conlog("~ moves: %d replaced move(s) wanted, %d with the other move loaded, %d in effect on loaded moves", nw, ready, count);
     }
-    uint64_t ids[MV_REPLS];
-    for (int j = 0; j < nw; j++) ids[j] = want[j].src;
-    mva_load_heroes(ids, nw);                                  /* outside the locks: loading may add nodes */
+    uint64_t ids[MV_REPLS]; int ni = 0;                        /* only for a move that somebody here can do: lines for all heroes loaded twelve of them, and the needed one came last */
+    for (int j = 0; j < nw; j++) if (here[j] == 1) ids[ni++] = want[j].src;
+    mva_load_heroes(ids, ni);                                  /* outside the locks: loading may add nodes */
     return count;
 }
 
-/* ---- LAN: FHU1|MOVEREPL|<hash>|<dst>,<src>|... (one message, at most MV_REPLS pairs: under 1400 bytes) */
+/* ---- LAN: FHU1|MOVEREPL|<hash>|<part>|<parts>|<dst>,<src>|... (30 a part: under 1100 bytes; the lines sorted by dst) */
+static int mvr_cmp(const void *a, const void *b) { const struct mv_anim *x = a, *y = b; return x->dst < y->dst ? -1 : x->dst > y->dst; }
 static void link_send_moverepls(void) {
     struct mv_anim L[MV_REPLS]; int n = 0;
     if (g_mv_enabled) {
@@ -207,36 +235,45 @@ static void link_send_moverepls(void) {
         n = mvr_own_list(L);
         ReleaseSRWLockShared(&g_mv_lock);
     }
+    qsort(L, n, sizeof(L[0]), mvr_cmp);
     uint32_t hsh = 2166136261u;
     for (int i = 0; i < n; i++) { const uint8_t *p = (const uint8_t *)&L[i]; for (size_t b = 0; b < sizeof(L[i]); b++) hsh = (hsh ^ p[b]) * 16777619u; }
-    char m[1400];
-    int k = snprintf(m, sizeof(m), "FHU1|MOVEREPL|%08x", hsh ^ (uint32_t)n);
-    for (int i = 0; i < n && k < (int)sizeof(m) - 48; i++)
-        k += snprintf(m + k, sizeof(m) - k, "|%llx,%llx", (unsigned long long)L[i].dst, (unsigned long long)L[i].src);
-    if (k > (int)sizeof(m) - 1) k = (int)sizeof(m) - 1;
-    link_send_all(m, k);
+    int per = 30, parts = n ? (n + per - 1) / per : 1;
+    for (int p = 0; p < parts; p++) {
+        char m[1400];
+        int k = snprintf(m, sizeof(m), "FHU1|MOVEREPL|%08x|%d|%d", hsh ^ (uint32_t)n, p, parts);
+        for (int i = p * per; i < n && i < (p + 1) * per; i++)
+            k += snprintf(m + k, sizeof(m) - k, "|%llx,%llx", (unsigned long long)L[i].dst, (unsigned long long)L[i].src);
+        link_send_all(m, k);
+    }
 }
 static void moves_repl_link_recv(const char *t, uint32_t ip) {
     if (g_link_role != 2) return;
-    unsigned hsh; int used = 0;
-    if (sscanf(t, "%8x%n", &hsh, &used) < 1) return;
-    struct mv_anim got[MV_REPLS]; int n = 0;
+    static uint32_t cur_hash, have, applied = 1;
+    static int parts_n, got_n;
+    static struct mv_anim got[MV_REPLS];
+    unsigned hsh; int part, parts, used = 0;
+    if (sscanf(t, "%8x|%d|%d%n", &hsh, &part, &parts, &used) < 3 || parts < 1 || parts > 16 || part < 0 || part >= parts) return;
+    if (hsh != cur_hash || parts != parts_n) { cur_hash = hsh; parts_n = parts; have = 0; got_n = 0; }
+    if (have & (1u << part)) return;
     const char *p = t + used;
-    while (*p == '|' && n < MV_REPLS) {
+    while (*p == '|') {
         p++;
         unsigned long long d, s; int u = 0;
         if (sscanf(p, "%llx,%llx%n", &d, &s, &u) < 2) break;
-        if (d && s && d != s) mvr_put(got, &n, d, s);
+        if (d && s && d != s) mvr_put(got, &got_n, d, s);
         p += u;
         while (*p && *p != '|') p++;
     }
-    static uint32_t applied = 1;
+    have |= 1u << part;
+    if (have != (1u << parts) - 1) return;
+    qsort(got, got_n, sizeof(got[0]), mvr_cmp);
     AcquireSRWLockExclusive(&g_mv_lock);
-    memcpy(g_mvr_host, got, sizeof(got[0]) * n); g_mvr_host_n = n; g_mvr_host_at = GetTickCount64();
+    memcpy(g_mvr_host, got, sizeof(got[0]) * got_n); g_mvr_host_n = got_n; g_mvr_host_at = GetTickCount64();
     ReleaseSRWLockExclusive(&g_mv_lock);
     if (applied != hsh) {
         applied = hsh; g_mv_dirty = 1;
-        conlog("~ link: replaced moves from the host %u.%u.%u.%u: %d", ip >> 24, (ip >> 16) & 0xFF, (ip >> 8) & 0xFF, ip & 0xFF, n);
+        conlog("~ link: replaced moves from the host %u.%u.%u.%u: %d", ip >> 24, (ip >> 16) & 0xFF, (ip >> 8) & 0xFF, ip & 0xFF, got_n);
     }
 }
 

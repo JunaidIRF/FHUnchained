@@ -1,0 +1,48 @@
+# Every push and pull request: builds everything and runs the tests that need no game. What was built can be downloaded from the run.
+# A release is not made here: its files come from the build that was tried in the game (docs/BUILDING.md, "Releases").
+name: Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        id: msys
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: gcc on PATH
+        shell: pwsh
+        run: '"${{ steps.msys.outputs.msys2-location }}\ucrt64\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH'
+      - name: Build
+        run: gcc --version && build.bat
+      - name: Tests
+        env:
+          FHU_NO_GAME: 1
+        run: tests\unit\run_tests.bat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: FHUnchained_build
+          path: |
+            build/version.dll
+            build/OfflineTool.exe
+            build/mods
+            build/upc/upc_r2_loader64.dll
+          if-no-files-found: error
+          retention-days: 30

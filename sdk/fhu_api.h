@@ -560,7 +560,7 @@ typedef struct fhu_api {
                                                    thread; 1 = loading or loaded                      */
     int  (*fighting)(void);                     /* 1 = the player is in the fight right now: no game menu, no console.
                                                    For your own keys (GetAsyncKeyState)              */
-    /* the game's own match events: it sends them to every PC and does them at the same moment (within 0.1 s).
+    /* the game's own match events: it sends them to every PC and does them at the same moment (within 0.1 s; with friends on a LAN half a second later).
        Any hero, bots too, by his name. Host only, during a match, main thread. 1 = sent, 0 = refused */
     int  (*teleport)(const char *name, float x, float y, float z);   /* metres, as in player_info (a bot: about
                                                    1 s later)                                        */

@@ -69,6 +69,7 @@ static void apo_id_add(uint64_t id) {
 typedef uint64_t (*pfn_PlayerMade)(uint64_t a, uint32_t agent, uint64_t c, uint8_t *loadout, uint64_t e, uint64_t f, uint8_t *desc, uint8_t h);
 static pfn_PlayerMade orig_PlayerMade;
 static int g_apo_made;                             /* this match's fighter is hers */
+static void sh_making(int on, uint64_t player);    /* storyhero.c */
 static uint64_t hook_PlayerMade(uint64_t a, uint32_t agent, uint64_t c, uint8_t *lo, uint64_t e, uint64_t f, uint8_t *desc, uint8_t h) {
     int lan = apo_lan(), mine = lo && ml_mine(lo), her;
     const uint8_t *nm = rd_ok((void *)(uintptr_t)c, 0x18) ? *(uint8_t **)(uintptr_t)c : NULL;       /* +0 the player's name (a string of the game), +0x10 his id */
@@ -87,7 +88,10 @@ static uint64_t hook_PlayerMade(uint64_t a, uint32_t agent, uint64_t c, uint8_t 
         conlog("~ apollyon: agent %x is made from %s", agent, desc ? "her hero" : "the Warden (hers is not in memory)");
     }
     else if (mine) g_apo_made = 0;
-    return orig_PlayerMade(a, agent, c, lo, e, f, desc, h);
+    sh_making(1, rd_ok((void *)(uintptr_t)c, 0x18) ? *(uint64_t *)(uintptr_t)(c + 0x10) : 0);
+    uint64_t r = orig_PlayerMade(a, agent, c, lo, e, f, desc, h);
+    sh_making(0, 0);
+    return r;
 }
 static int apo_install(void) {                     /* mov rax,rsp / mov [rax+8],rbx / mov [rax+0x20],r9 */
     static const uint8_t x[] = { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x4C, 0x89, 0x48, 0x20 };

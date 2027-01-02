@@ -7,7 +7,7 @@
  * session edits (mv_own_list / mva_own_list), so fh_move reload never drops them. Never saved. A PC that joined a LAN
  * session uses the host's list, so the set functions refuse there (like give_modifier). */
 
-struct mvdb_move { uint64_t id, ab; uint32_t name; int16_t hero; };
+struct mvdb_move { uint64_t id, ab; uint32_t name, group; int16_t hero; };
 struct mvdb_hero { uint32_t name, key; uint32_t own, own_n, shared, shared_n; };     /* own/shared: index in ids */
 static struct {
     int state;                                  /* 0 = not tried, 1 = loaded, -1 = failed */
@@ -132,7 +132,7 @@ static const char *mvdb_moves(const char *p) {
         if (!(p = js_str(p, k, sizeof(k), NULL))) return NULL;
         p = js_ws(p); if (*p != ':') return NULL; p = js_ws(p + 1);
         if (*p != '{') { if (!(p = js_skip(p))) return NULL; continue; }
-        struct mvdb_move m = { js_hex(k), 0, 0, -1 };
+        struct mvdb_move m = { js_hex(k), 0, 0, 0, -1 };
         for (p++;;) {
             p = js_ws(p);
             if (*p == '}') { p++; break; }
@@ -140,9 +140,9 @@ static const char *mvdb_moves(const char *p) {
             char f[16]; size_t l;
             if (!(p = js_str(p, f, sizeof(f), NULL))) return NULL;
             p = js_ws(p); if (*p != ':') return NULL; p = js_ws(p + 1);
-            if ((!strcmp(f, "n") || !strcmp(f, "a")) && *p == '"') {
+            if ((!strcmp(f, "n") || !strcmp(f, "a") || !strcmp(f, "g")) && *p == '"') {
                 if (!(p = js_str(p, v, sizeof(v), &l))) return NULL;
-                if (f[0] == 'n') m.name = mvdb_str(v, l); else m.ab = js_hex(v);
+                if (f[0] == 'n') m.name = mvdb_str(v, l); else if (f[0] == 'g') m.group = mvdb_str(v, l); else m.ab = js_hex(v);
             } else if (!(p = js_skip(p))) return NULL;
         }
         if (!m.id) continue;
@@ -160,6 +160,7 @@ static int mvdb_cmp(const void *a, const void *b) {
     return x < y ? -1 : x > y;
 }
 static struct mvdb_move *mvdb_find(uint64_t id) {
+    id = mvc_src(id);                          /* a private copy: as the move it was made from */
     int lo = 0, hi = g_mvdb.nmv;
     while (lo < hi) { int m = (lo + hi) / 2; if (g_mvdb.mv[m].id < id) lo = m + 1; else hi = m; }
     return lo < g_mvdb.nmv && g_mvdb.mv[lo].id == id ? &g_mvdb.mv[lo] : NULL;
@@ -271,22 +272,44 @@ static const char *mvdb_hero_of(uint64_t id) {
  * hero is loaded once per game (at most MVA_HEROLOADS); the copy installs on a later pass. Objects stay loaded. */
 #include "heroanim_table.h"
 static int dl_load(uint64_t id);                /* dataload.c */
-#define MVA_HEROLOADS 12
+/* Characters that are no heroes have several contents. The guardian, the captain and the commander have the same moves, each brings the animations for a part of them (by the files: his own attacks and the
+ * generic ones, once for each faction), and some moves only come with the root set of one of them: all of it for every one of the three. */
+#define MVA_BREACH 0x16B4384B1, 0x786A0974, 0x149E6876E, 0x2665B1697, 0x2665B1539, 0x2665B15E3, 0x2665B163E, 0x26658C862, 0x26658D0ED, 0x26658D0EE, 0x26658A8EC, 0x26658A8ED, 0x26658C2B3, 0x26658C2B4, 0x26658C345, 0x26658C346, 0x26658AA5F, 0x26658B2B7, 0x26658D453, 0x26658BC24
+static const struct { const char *key; uint64_t anim[20]; } g_mva_more[] = {
+    { "NpcGuardian", { MVA_BREACH } }, { "NpcCaptain", { MVA_BREACH } }, { "NpcCommander", { MVA_BREACH } }, { "NpcApollyon", { 0x28645C0B1, 0x26657530E, 0x266574714 } },
+};
+static uint64_t g_mva_queue[64]; static int g_mva_queued;      /* main thread. One request takes up to 60 ms: one after the other, or the picture stops */
+static void mva_queue_tick(void) {
+    static int wait;
+    if (!g_mva_queued || (mods_in_match() && ++wait < 6)) return;
+    wait = 0;
+    static int tries;
+    if (dl_load(g_mva_queue[0]) || ++tries > 300) tries = 0, memmove(g_mva_queue, g_mva_queue + 1, sizeof(g_mva_queue[0]) * (size_t)--g_mva_queued);      /* (0: the loader is busy, later) */
+}
+static void mva_load_entry(size_t t) {          /* the moves and animations of a line of g_mva_heroanim */
+    uint64_t id[24]; int n = 0;
+    id[n++] = g_mva_heroanim[t].rootset; id[n++] = g_mva_heroanim[t].anim;
+    for (size_t i = 0; i < sizeof(g_mva_more) / sizeof(g_mva_more[0]); i++)
+        if (!strcmp(g_mva_more[i].key, g_mva_heroanim[t].key)) for (int k = 0; k < 20; k++) if (g_mva_more[i].anim[k] && g_mva_more[i].anim[k] != g_mva_heroanim[t].anim && g_mva_more[i].anim[k] != g_mva_heroanim[t].rootset) id[n++] = g_mva_more[i].anim[k];
+    for (int i = 0; i < n; i++) { int there = 0; for (int k = 0; k < g_mva_queued; k++) there |= g_mva_queue[k] == id[i]; if (!there && g_mva_queued < 64) g_mva_queue[g_mva_queued++] = id[i]; }
+}
+#define MVA_HEROLOADS 24                         /* they stay loaded until the game is closed */
 static int g_mva_heroload[MVA_HEROLOADS], g_mva_heroload_n;
 static void mva_load_heroes(const uint64_t *src, int n) {
-    if (!n || !mods_in_match() || !mvdb_ready()) return;
+    if (!n || !mvg_match_on() || !mvdb_ready()) return;
     for (int i = 0; i < n; i++) {
         struct mvdb_move *m = mvdb_find(src[i]);
         if (!m || m->hero < 0) continue;
         int k = 0;
         while (k < g_mva_heroload_n && g_mva_heroload[k] != m->hero) k++;
-        if (k < g_mva_heroload_n || g_mva_heroload_n >= MVA_HEROLOADS) continue;
+        if (k < g_mva_heroload_n) continue;
+        if (g_mva_heroload_n >= MVA_HEROLOADS) { static int told; if (!told++) conlog("! moves: %d heroes are loaded for moves of theirs, no more until the game is started again", MVA_HEROLOADS); continue; }
         const char *key = g_mvdb.pool + g_mvdb.hero[m->hero].key;
         for (size_t t = 0; t < sizeof(g_mva_heroanim) / sizeof(g_mva_heroanim[0]); t++) {
             if (strcmp(g_mva_heroanim[t].key, key)) continue;
             g_mva_heroload[g_mva_heroload_n++] = m->hero;
-            int a = dl_load(g_mva_heroanim[t].rootset), b = dl_load(g_mva_heroanim[t].anim);
-            conlog("~ moves: loading %s's moves and animations for a move copy (%d %d)", g_mvdb.pool + g_mvdb.hero[m->hero].name, a, b);
+            mva_load_entry(t);
+            conlog("~ moves: loading %s's moves and animations for a move copy", g_mvdb.pool + g_mvdb.hero[m->hero].name);
             break;
         }
     }
@@ -340,6 +363,11 @@ static int mv_value_now(uint64_t id, int f, float *v) {
     uint8_t *node = mv_loaded_node(id), *p = NULL;
     if (!mv_is_link(f) && g_mv_fields[f].obj == MVO_DODGE) {
         if (node) *v = (float)md_value(node, 0);
+        ReleaseSRWLockShared(&g_mv_set_lock);
+        return node != NULL;
+    }
+    if (!mv_is_link(f) && g_mv_fields[f].obj == MVO_EFFECT) {
+        if (node) *v = (float)fx_value(node, 0);
         ReleaseSRWLockShared(&g_mv_set_lock);
         return node != NULL;
     }
@@ -401,7 +429,7 @@ static int mv_mod_anim(uint64_t move, uint64_t src) {
 }
 static void mv_mod_clear(void) {
     AcquireSRWLockExclusive(&g_mv_lock);
-    g_mv_mod_n = 0; g_mva_mod_n = 0; mvl_mod_clear_locked(); mvr_mod_clear_locked();
+    g_mv_mod_n = 0; g_mva_mod_n = 0; mvl_mod_clear_locked(); mvr_mod_clear_locked(); mvc_mod_clear_locked();
     ReleaseSRWLockExclusive(&g_mv_lock);
     g_mv_dirty = 1;
 }
@@ -420,6 +448,13 @@ static int mv_value_default(uint64_t id, int f, float *v) {
         AcquireSRWLockShared(&g_mv_set_lock);
         uint8_t *node = mv_loaded_node(id);
         if (node) *v = (float)md_value(node, 1);
+        ReleaseSRWLockShared(&g_mv_set_lock);
+        return node != NULL;
+    }
+    if (!mv_is_link(f) && g_mv_fields[f].obj == MVO_EFFECT) {
+        AcquireSRWLockShared(&g_mv_set_lock);
+        uint8_t *node = mv_loaded_node(id);
+        if (node) *v = (float)fx_value(node, 1);
         ReleaseSRWLockShared(&g_mv_set_lock);
         return node != NULL;
     }

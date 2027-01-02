@@ -185,23 +185,26 @@ static void perf_settings_load(void) {
 }
 
 /* ---- Logging ------------------------------------------------------------ */
+#include "logs.c"                               /* features/logs.c: dates, the logs of the last starts */
+static uint32_t lc_file(const char *path);      /* lancheck.c */
+static void log_keep(const char *path) { char d[MAX_PATH]; mod_file(d, "logs"); log_keep_in(d, path); }
 static FILE *g_logfile = NULL;
 
 static void patch_log(const char *fmt, ...) {
     if (!g_set_modlog) return;
     if (!g_logfile) {
-        char path[MAX_PATH], prev[MAX_PATH];
+        char path[MAX_PATH];
         game_dir_file(path, "version_proxy.log");
-        game_dir_file(prev, "version_proxy.prev.log");
-        MoveFileExA(path, prev, MOVEFILE_REPLACE_EXISTING);   /* fresh each start */
+        if (log_error_window()) return;
+        log_keep(path);                                       /* fresh each start */
         g_logfile = fopen(path, "w");
     }
     if (!g_logfile) return;
     va_list ap;
     va_start(ap, fmt);
-    SYSTEMTIME st;
-    GetLocalTime(&st);
-    fprintf(g_logfile, "[%02d:%02d:%02d.%03d] ", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+    char st[40];
+    log_stamp(st, sizeof(st));
+    fprintf(g_logfile, "%s ", st);
     vfprintf(g_logfile, fmt, ap);
     fflush(g_logfile);
     va_end(ap);
@@ -622,7 +625,10 @@ static volatile LONG g_mv_dirty = 1;           /* move editor: apply pass needed
 static uint32_t g_hmods_ip;
 
 #define LINK_PEERS 32                  /* other PCs the mod link talks to (32 humans with fh_humans) */
-static struct { volatile LONG ip; volatile ULONGLONG seen; } g_peers[LINK_PEERS];
+/* met: last packet of its game. seen: the last one that wasn't only about the search for sessions (ports 62.. and 63..): in a VPN like Radmin there are also
+ * strangers who only look for one, and a match alone against bots waited for an answer of theirs (feats of other heroes, placed objects; 2027-01-01) */
+static volatile LONG g_frame_no, g_frame_ms;    /* the main thread's frames: counted at the end of each, its time (profile.c) */
+static struct { volatile LONG ip; volatile ULONGLONG seen, met; } g_peers[LINK_PEERS];
 static volatile LONG g_peer_new;
 static void link_peer_seen(const struct sockaddr *sa) {
     if (!sa || sa->sa_family != AF_INET) return;
@@ -630,15 +636,15 @@ static void link_peer_seen(const struct sockaddr *sa) {
     uint32_t ip = ntohl(in->sin_addr.s_addr);
     if (!ip || (ip >> 24) == 127 || ntohs(in->sin_port) == g_link_own || ntohs(in->sin_port) == g_link_peer) return;
     ULONGLONG now = GetTickCount64();
-    int free_i = -1, old_i = 0;
+    int free_i = -1, old_i = 0, search = ntohs(in->sin_port) / 100 == 62 || ntohs(in->sin_port) / 100 == 63;
     for (int i = 0; i < LINK_PEERS; i++) {
-        if ((uint32_t)g_peers[i].ip == ip) { g_peers[i].seen = now; return; }
+        if ((uint32_t)g_peers[i].ip == ip) { g_peers[i].met = now; if (!search) g_peers[i].seen = now; return; }
         if (!g_peers[i].ip && free_i < 0) free_i = i;
-        if (g_peers[i].seen < g_peers[old_i].seen) old_i = i;
+        if (g_peers[i].met < g_peers[old_i].met) old_i = i;
     }
     int k = free_i >= 0 ? free_i : old_i;
     g_peers[k].ip = (LONG)ip;
-    g_peers[k].seen = now;
+    g_peers[k].met = now; g_peers[k].seen = search ? 0 : now;
     g_peer_new = 1;                   /* the link thread sends the modifier list right away */
 }
 
@@ -699,8 +705,12 @@ static int WSAAPI hooked_sendto(SOCKET s, const char *buf, int len, int flags, c
     return r;
 }
 
+static int lobby_search(const struct sockaddr *from);      /* closelobby.c */
+static void lobby_left(void);
+static volatile int g_lobby_host;              /* closelobby.c: this PC hosts a session now */
 static int WSAAPI hooked_recvfrom(SOCKET s, char *buf, int len, int flags, struct sockaddr *from, int *fromlen) {
     int r = orig_recvfrom(s, buf, len, flags, from, fromlen);
+    if (r > 0 && lobby_search(from)) memset(buf, 0, (size_t)r);      /* (emptied: the game can't read it and gives no answer) */
     if (r > 0) { if (g_lan_search) lan_search_trace("in", s, from, buf, r); lan_trace("recv", &g_lan_recv, s, from, r); link_peer_seen(from); }
     return r;
 }
@@ -1064,12 +1074,12 @@ static char g_cmd_path[MAX_PATH], g_cmd_taken[MAX_PATH];
 static void conlog(const char *fmt, ...) {
     if (!g_conlog) return;
     if (fmt[0] == '~' && !g_set_diag) return;   /* diagnostics off (offline.ini) */
-    SYSTEMTIME st;
-    GetLocalTime(&st);
+    char st[40];
+    log_stamp(st, sizeof(st));
     va_list ap;
     va_start(ap, fmt);
     EnterCriticalSection(&g_conlog_lock);
-    fprintf(g_conlog, "[%02d:%02d:%02d.%03d] ", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+    fprintf(g_conlog, "%s ", st);
     vfprintf(g_conlog, fmt, ap);
     fputc('\n', g_conlog);
     fflush(g_conlog);
@@ -1206,7 +1216,7 @@ static char hook_FlowPost(void *msg, void *arg) {
          * let go when the next session begins, the old map is long gone then */
         static int left;
         if (!strcmp(fn, "EngineStopped")) { left = 0; dl_world_gone(300); props_gone(); }
-        if (!strcmp(fn, "ExitSession")) left = 1;
+        if (!strcmp(fn, "ExitSession")) { left = 1; lobby_left(); }
         if (!strcmp(fn, "EnterSession") && left) { left = 0; conlog("~ the last match's map is going"); dl_world_gone(4000); }      /* (it goes behind the loading screen) */
         if (taken) {
             /* only a close as the LAST step counts: going forward (ArcadeMode, SoloPlayer,
@@ -2225,6 +2235,14 @@ static void hook_BzObjective(uint8_t *svc, void *result, uint32_t user, uint8_t 
  * BazaarProgression_CampaignMissionEndParam (+0x38 mission, +0x40 difficulty,
  * +0x44 won, +0x48 game id, +0x58 hero). It adds each mission to the campaign
  * progression item and notifies the game, as a finished mission does. */
+static void campaign_done(uint8_t *svc, uint64_t mission, uint64_t hero, unsigned difficulty) {
+    uint8_t param[0x68] = { 0 }, result[0x40] = { 0 };
+    *(uint64_t *)(param + 0x38) = mission;
+    *(uint32_t *)(param + 0x40) = difficulty;
+    param[0x44] = 1;
+    *(uint64_t *)(param + 0x58) = hero;
+    ((void (*)(void *, void *, uint64_t, void *))(g_game_base + 0x00A04020))(svc, result, 0, param);
+}
 static void campaign_replay(uint8_t *svc) {
     char path[MAX_PATH], line[128];
     campaign_save_path(path, sizeof(path));
@@ -2258,12 +2276,7 @@ static void campaign_replay(uint8_t *svc) {
             continue;
         }
         if (sscanf(line, "%llx %llx %u", &mission, &hero, &difficulty) != 3) continue;
-        uint8_t param[0x68] = { 0 }, result[0x40] = { 0 };
-        *(uint64_t *)(param + 0x38) = mission;
-        *(uint32_t *)(param + 0x40) = difficulty;
-        param[0x44] = 1;
-        *(uint64_t *)(param + 0x58) = hero;
-        ((void (*)(void *, void *, uint64_t, void *))(g_game_base + 0x00A04020))(svc, result, 0, param);
+        campaign_done(svc, mission, hero, difficulty);
         n++;
     }
     InterlockedExchange(&g_bz_replaying, 0);
@@ -2417,6 +2430,27 @@ static char *arcade_items(char **save) {
  * "id" is already in the save are skipped, so the saved copy (improved,
  * re-skinned...) wins. Returns them joined with commas (malloc'd) or NULL. */
 static char *gear_items_file(char *save, const char *name, int *added, int *kept);
+static int g_gear_most[64][6];   /* pieces of each part a hero has had since the start (gear_remove_live) */
+static int gear_id(const char *id, unsigned *hero, unsigned *slot, unsigned *no) {
+    return sscanf(id, "0000b6e3-%4x-%4x-%4x-", hero, slot, no) == 3 && *hero < 64 && *slot < 6;
+}
+static void gear_note_ids(const char *text) {
+    unsigned h, s, no;
+    for (const char *p = text; p && (p = strstr(p, "0000b6e3-")); p += 9)
+        if (gear_id(p, &h, &s, &no) && (int)no >= g_gear_most[h][s]) g_gear_most[h][s] = (int)no + 1;
+}
+/* A loadout with a piece that is no longer made (pieces = n lowered) wears the first one of that part. */
+static void gear_missing_to_first(char *save, const char *items) {
+    unsigned h, s, no;
+    for (char *p = save; items && (p = strstr(p, "0000b6e3-")); p += 9) {
+        char id[40];
+        if (!gear_id(p, &h, &s, &no) || !no) continue;
+        snprintf(id, sizeof(id), "%.36s", p);
+        if (strstr(items, id)) continue;
+        memcpy(id + 19, "0000", 4);
+        if (strstr(items, id)) memcpy(p + 19, "0000", 4);
+    }
+}
 static char *gear_items(char *save) {
     /* gear_equip.json: loadouts equipping the generated gear (written by
      * OfflineTool.exe --gen-gear --adopt when the live update wasn't possible). */
@@ -2429,6 +2463,8 @@ static char *gear_items(char *save) {
         conlog("~ gear: %d loadout(s) equip the generated gear", ea);
     }
     char *rest = gear_items_file(save, "..\\gear_items.json", &ea, &ek);
+    gear_missing_to_first(save, rest);
+    gear_note_ids(rest);
     if (!equip) return rest;
     if (!rest) return equip;
     char *both = malloc(strlen(equip) + strlen(rest) + 2);
@@ -2635,6 +2671,43 @@ static void inventory_save(int force) {
     ((void (*)(void *))(g_game_base + 0x00679A0C))(node);
 }
 
+/* Did the inventory change? Until v0.0.1 all of it was written as text every 3 s (4 MB, also in a fight) and compared with the last one: a hitch of 60 ms on
+ * a fast PC, 100 and more on others, for everybody. Now a few items each frame (main thread), the same way (BazaarInventoryItem's ToJson FUN_140959710 and ToString),
+ * only as a sum over all of them; the whole text is only made when that isn't the same as the last time. In the menus all are looked at about every 2 s, in a fight every
+ * 20 to 30 s. The inventory: +8 the items, +0x10 their number. */
+static void inventory_step(void) {
+    static uint32_t at; static uint64_t sum, was; static int known; static ULONGLONG next;
+    uint8_t *cache = *(uint8_t **)(g_game_base + 0x0462D760);
+    if (!g_inv_svc || !cache || g_inv_readonly || (!at && GetTickCount64() < next)) return;
+    uint8_t *inv = ((uint8_t *(*)(void *, uint32_t))(g_game_base + 0x009612EC))(cache, g_inv_user);
+    if (!inv) return;
+    LARGE_INTEGER t0, t, f;
+    QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
+    LONGLONG most = f.QuadPart / (mods_in_match() ? 20000 : 2000);      /* 0.05 ms in a fight, else 0.5 ms (and always one item) */
+    uint32_t n = *(uint32_t *)(inv + 0x10);
+    uint8_t **items = n ? *(uint8_t ***)(inv + 8) : NULL;
+    if (!rd_ok(items, 8)) n = 0;
+    while (at < n) {
+        uint8_t *it = items[at++], *s = NULL;
+        if (!it) continue;
+        uint8_t node[0x100] __attribute__((aligned(16))) = { 0 };
+        ((void (*)(void *))(g_game_base + 0x007C5338))(node);
+        ((void (*)(void *, void *))(g_game_base + 0x00959710))(it, node);
+        ((void (*)(void *, uint8_t **, int))(g_game_base + 0x00928200))(node, &s, 1);
+        uint64_t h = 14695981039346656037ull;
+        for (const uint8_t *c = s ? s + 0xC : (const uint8_t *)""; *c; c++) h = (h ^ *c) * 1099511628211ull;
+        sum += h ^ h >> 29;                          /* (added up: the order doesn't matter) */
+        if (s) ((void (*)(uint8_t **, uint8_t **, void *, void *))(g_game_base + 0x002FF2CC))(&s, &s, g_game_base + 0x042BBC76, g_game_base + 0x042BBC77);
+        ((void (*)(void *))(g_game_base + 0x00679A0C))(node);
+        QueryPerformanceCounter(&t);
+        if (t.QuadPart - t0.QuadPart >= most) break;
+    }
+    if (at < n) return;
+    sum += n;
+    if (!known || sum != was) inventory_save(0);     /* (writes only when the text is another one) */
+    known = 1; was = sum; sum = 0; at = 0; next = GetTickCount64() + (mods_in_match() ? 10000 : 1000);
+}
+
 /* Offline Bazaar (client inventory/progression cache, DAT_14462d760). The
  * per-user OsdkBazaarService only starts its init (vtable +0xB0,
  * FUN_1409fe844) on the online path, so start it here. Its init state machine
@@ -2645,6 +2718,8 @@ static void inventory_save(int force) {
  * (or empty) with BazaarData::InitInventoryForUser FUN_140961348(cache, user,
  * items), jump the init to State_Success (10, sets service+0x300
  * initialized) and replay the local campaign save. */
+static int su_on(void);                          /* storyunlock.c */
+static void su_all(uint8_t *svc);
 static void bazaar_tick(void) {
     static int phase;
     static uint8_t *svc;
@@ -2663,6 +2738,7 @@ static void bazaar_tick(void) {
         conlog("~ bazaar: offline inventory created for user %u, service ready", uid);
         profile_restore(uid);
         campaign_replay(svc);
+        if (su_on()) su_all(svc);
         g_inv_user = uid;
         g_inv_svc = svc;
         return;
@@ -2810,6 +2886,8 @@ static int g_set_teamsize[5];   /* fh_teamsize: players in team 1-4 (0 = fh_maxp
  * bots. Patched in the code (player end imm32 at rva 0xB75FA2, bot start imm32 at 0xB75F90), only outside a
  * match. 0 = the game's 16. */
 static int g_set_humans;
+static void teams_send(void);                     /* teamsel.c */
+static void teams_recv(const char *t);
 static int humans_slots(void) { return g_set_humans >= 1 && g_set_humans <= 32 ? g_set_humans : 16; }
 /* fighters all teams together may have: the bot indices + the humans in the session (at least the host, at most
  * the human slots); the game's 16/48 split keeps the old 48. Defined after the session player list. */
@@ -2895,6 +2973,7 @@ static void worldmap_state_line(const char *msg) {
     msg += sizeof(pre) - 1;
     if (!strcmp(msg, "entering WMMStateGroup_Active|WMMState_Active_MainMenu")) {
         g_link_role = 0;                    /* back on the main menu: no session */
+        lobby_left();
         InterlockedExchange(&g_wmm_main, 1);
         g_landed_at = GetTickCount64();
         g_worldmap_back_at = 0;
@@ -3064,8 +3143,6 @@ static void cheats_tick(void) {
         conlog("~ gear: loadouts reloaded with the hero gear");
         g_gear_fetch_stage = 2;
     }
-    static unsigned inv_ticks;
-    if (++inv_ticks % 3 == 0) inventory_save(0);
     uint8_t *prog = *(uint8_t **)(g_game_base + 0x046D2718);
     if (prog && !((uint8_t (*)(void *, uint64_t))(g_game_base + 0x0172C5A8))(prog, id)) {
         ((void (*)(void *, uint64_t, int))(g_game_base + 0x0172C510))(prog, id, 1);
@@ -3209,6 +3286,9 @@ static int fighters_max(void) {
     return 64 - h + p;
 }
 #define STORY_JOIN_WAIT 20
+static void sw_new(void);                       /* storywait.c */
+static void sw_start(void);
+static int sw_says(char *b, size_t n);
 static int g_botwait;                            /* 1 armed, 2 waiting, 0 off: see hook_AgentsReady */
 static uint64_t fm_options(uint8_t *m, uint8_t *o, int player, int a3, uint32_t a5);      /* flowcmd.c */
 static pfn_fac8 orig_SessionStart;
@@ -3242,6 +3322,8 @@ static uint64_t hook_SessionStart(uint64_t a1, uint64_t a2, uint64_t a3, uint64_
                (unsigned long long)q[7]);
     }
     g_link_role = 1;                        /* this PC hosts (EnterSession follows at once) */
+    g_story_match = 0; sw_new();
+    lobby_left(); g_lobby_host = 1;         /* a new session is open to everybody */
     g_sess_start_at = GetTickCount64();
     /* a match others can join, with bots (map +0x5C): the game asks for the bots only once the fight is on, they came 20 s to a minute later (prop hunt had begun without them, 12-27). So they are waited for, as
      * for teams bigger than the mode's (hook_AgentsReady) */
@@ -3303,6 +3385,9 @@ static uint64_t hook_SessLobby(uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a
                changed == 1 ? " -> type 1 online (story co-op)" : changed ? " -> online, type kept (story co-op 2 test)" : "", m[0x5c], m[0x5d], m[0x5e], m[0x5f],
                (unsigned long long)q[4], (unsigned long long)q[5], (unsigned long long)q[6], (unsigned long long)q[7]);
     }
+    /* this PC starts the match (EnterSession comes inside). Until 2027-01-01 a story mission counted as joined: it waited for a host's lists (moves, modifiers) that never came */
+    sw_new();
+    g_link_role = 1; g_sess_start_at = GetTickCount64(); lobby_left(); g_lobby_host = 1;
     uint64_t r = orig_SessLobby(a1, a2, a3, a4, a5, a6, a7, a8);
     conlog("~ session lobby -> result %d", (int)r);
     return r;
@@ -4016,7 +4101,7 @@ static void link_send_all(const char *msg, int len) {
     ULONGLONG now = GetTickCount64();
     for (int i = 0; i < LINK_PEERS; i++) {
         uint32_t ip = (uint32_t)g_peers[i].ip;
-        if (!ip || now - g_peers[i].seen > 15000) continue;
+        if (!ip || now - g_peers[i].met > 15000) continue;
         struct sockaddr_in to;
         memset(&to, 0, sizeof(to));
         to.sin_family = AF_INET;
@@ -4108,6 +4193,10 @@ static uint8_t *phase_record(void);              /* the match state (below) */
 #include "bankfix.c"                            /* sounds whose bank nobody brings along ([sound] bigmatch_audio=1) */
 static void rootset_command(void *console, const char *a);   /* fhu_core.inc.c: fh_rootset (developer) */
 static void input_command(void *console, const char *a);     /* fhu_core.inc.c: fh_input (developer) */
+static void storyhero_command(void *console, const char *a);  /* storyhero.c: fh_storyhero */
+static void storyunlock_command(void *console, const char *a); /* storyunlock.c: fh_storyunlock */
+static void storyunlock_install(uint8_t *base);
+static void ornament_command(void *console, const char *a);   /* ornaments.c: fh_ornament */
 static void oldmoves_command(void *console, const char *a);  /* oldmoves.c: fh_oldmoves */
 static void apollyon_command(void *console, const char *a);  /* apollyon.c: fh_apollyon */
 static void npcmoves_command(void *console, const char *a);  /* oldmoves.c: fh_npcmoves */
@@ -4125,8 +4214,10 @@ static void link_handle(char *buf, uint32_t ip) {
     if (fhu_link_handle(t, ip)) return;          /* the modding API's messages */
     if (!strncmp(t, "MOVES|", 6)) { moves_link_recv(t + 6, ip); return; }
     if (!strncmp(t, "MOVEANIM|", 9)) { moves_anim_link_recv(t + 9, ip); return; }
+    if (!strncmp(t, "MOVECOPY|", 9)) { moves_copy_link_recv(t + 9, ip); return; }       /* the host's private copies of moves */
     if (!strncmp(t, "MOVEREPL|", 9)) { moves_repl_link_recv(t + 9, ip); return; }       /* the host's replaced moves */
     if (!strncmp(t, "MOVELINK|", 9)) { moves_movelink_link_recv(t + 9, ip); return; }   /* the host's added links */
+    if (!strncmp(t, "TEAMS|", 6)) { teams_recv(t + 6); return; }                 /* the host's team sizes (teamsel.c) */
     if (!strncmp(t, "HUMANS|", 7)) {             /* the host's fh_humans: the same agent index split on every PC */
         int h = atoi(t + 7);
         unsigned c[4];
@@ -4243,7 +4334,7 @@ static DWORD WINAPI LinkThread(LPVOID unused) {
         ULONGLONG now = GetTickCount64();
         if (now - last >= 1000 || InterlockedExchange(&g_peer_new, 0)) {
             last = now;
-            if (g_link_role == 1) { link_send_mods(); arcm_send(); link_send_moves(); link_send_moveanims(); link_send_movelinks(); link_send_moverepls(); link_send_humans(); }
+            if (g_link_role == 1) { teams_send(); link_send_mods(); arcm_send(); link_send_moves(); link_send_moveanims(); link_send_movelinks(); link_send_movecopies(); link_send_moverepls(); link_send_humans(); }
         }
         static ULONGLONG last_api;
         if (now - last_api >= 150) { last_api = now; fhu_link_periodic(); }
@@ -4601,18 +4692,22 @@ static void ui_sound_init(void) {
 
 static volatile LONG g_mute_n, g_mute_hits[2];     /* sounds that were not played: at SoundPostEvent, at AK::SoundEngine::PostEvent */
 static int fl_muted(const uint8_t *emitter);
+static volatile LONG g_mvv_off;
+static int mvv_silent(uint8_t *sound, uint8_t *emitter);      /* moves/movevoice.c */
 static uint64_t hook_SoundPost(uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8) {
     if (g_sound_log > 0 && a1 && rd_ok((void *)(uintptr_t)a1, 0x28)) {
         uint8_t *ra = (uint8_t *)__builtin_return_address(0);
         uint32_t id = *(uint32_t *)(uintptr_t)(a1 + 8);
         InterlockedDecrement(&g_sound_log);
-        conlog("~ sound: id %u obj %p emitter %p flags 0x%X from +0x%llX", id, (void *)(uintptr_t)a1, (void *)(uintptr_t)a2,
+        const char *nm = *(const char **)(uintptr_t)(a1 + 0x10);
+        conlog("~ sound: id %u %.70s obj %p emitter %p flags 0x%X from +0x%llX", id, rd_ok(nm, 8) ? nm : "", (void *)(uintptr_t)a1, (void *)(uintptr_t)a2,
                (unsigned)a3, (unsigned long long)(ra - g_game_base));
         LONG n = g_snd_nseen, i;
         for (i = 0; i < n && i < SND_SEEN; i++) if (g_snd_seen[i].id == id) { g_snd_seen[i].obj = a1; break; }
         if (i == n && n < SND_SEEN) { g_snd_seen[n].id = id; g_snd_seen[n].obj = a1; InterlockedIncrement(&g_snd_nseen); }
     }
     if (g_mute_n && fl_muted((uint8_t *)(uintptr_t)a2)) { InterlockedIncrement(&g_mute_hits[0]); return 0; }      /* fighters.c */
+    if (g_mvv_off && mvv_silent((uint8_t *)(uintptr_t)a1, (uint8_t *)(uintptr_t)a2)) return 0;
     return orig_SoundPost(a1, a2, a3, a4, a5, a6, a7, a8);
 }
 
@@ -6290,6 +6385,7 @@ static void audio_tick(void) {
         QueryPerformanceCounter(&t);
         if (last.QuadPart && g_qpf.QuadPart && mods_in_match()) {
             double ms = (double)(t.QuadPart - last.QuadPart) * 1000.0 / (double)g_qpf.QuadPart;
+            g_frame_ms = (LONG)ms; InterlockedIncrement(&g_frame_no);      /* profile.c */
             if (ms < 2000.0) {
                 sum_ms += ms; frames++;
                 if (ms > max_ms) max_ms = ms;
@@ -6418,16 +6514,20 @@ static void hook_ConsoleUpdate(void *console) {
         g_console_obj = console;
         fh_register_commands(console);
     }
+    cache_check("the game's frame");         /* fh_lan report 1 (developer) */
     reacq_tick();
     cheats_tick();
+    inventory_step();
     static int ov_installed;
     if (!ov_installed) { ov_installed = 1; overlay_install(); }
     ui_sound_tick();                       /* overlay hover / click sounds (main thread) */
     menu_gap_tick();                       /* empty map after backing out of a mode: every frame */
     fhu_tick();                            /* mods: load, events, frame */
+    cache_check("fhu_tick");
     round_event_tick();                    /* hands a held round end back to the game */
     audio_tick();                          /* sound voice limit (fh_maxvoices) */
     moves_tick();                          /* move editor: applies movesets edits */
+    cache_check("moves_tick");
     guard_tick();                          /* crash guard reports */
     phase_tick();                          /* round phase diagnostic */
     lan_join_tick();                       /* fh_lan join (developer) */
@@ -7265,6 +7365,10 @@ static void install_handle_guard(uint8_t *base) {
 
 int overlay_present_count(void);                /* overlay.cpp: frames shown since the start */
 #include "clothfix.c"                           /* faster cloth grouping with many fighters in view */
+static int fh_bool_arg(const char *a);
+#include "diffver.c"                            /* fh_allowdiffver: only PCs with the same version come in */
+#include "closelobby.c"                         /* fh_closelobby: nobody else comes in */
+#include "teamsel.c"                            /* the team selection with more than the mode's own players in a team */
 #include "profile.c"                            /* fh_profile: where the time goes (developer) */
 #include "bigfix.c"                             /* the revenge list overflow in big matches; crash log */
 #include "botspawn.c"                           /* bots that come and go during a match (fh_bots, mod API 9) */
@@ -7281,6 +7385,8 @@ static void guard_tick(void) {
     }
 }
 
+static volatile LONG g_sw_go;                    /* storywait.c: the host has waited for the others and started */
+static void storywait_install(uint8_t *base);
 typedef uint32_t (*pfn_StartTime)(void *session, uint32_t delay);
 static pfn_StartTime orig_StartTime;
 
@@ -7294,10 +7400,10 @@ static uint32_t hook_StartTime(void *session, uint32_t delay) {
         /* Story co-op: a partner who joins after the mission has started
          * desyncs ("Unable to recover simulation"). If they are already in,
          * start normally; if not yet, give them STORY_JOIN_WAIT seconds
-         * (or fh_startdelay if set) to join before the start. */
+         * (or fh_startdelay if set) to join before the start. (Since 2027-01-02 the host waits before the mission, storywait.c: only if that hook is missing) */
         if (g_story_match) {
             int players = g_sess_player_n;
-            add = players >= 2 ? 0 : g_set_startdelay > 0 ? (uint32_t)g_set_startdelay * 1000 : STORY_JOIN_WAIT * 1000;
+            add = players >= 2 || g_sw_go ? 0 : g_set_startdelay > 0 ? (uint32_t)g_set_startdelay * 1000 : STORY_JOIN_WAIT * 1000;
             conlog("~ story co-op: %d player(s) in at game begin -> %s", players,
                    players >= 2 ? "start now" : "waiting for the partner to join");
         }
@@ -7752,6 +7858,7 @@ void fhx_mod_file(char *path, const char *name) { mod_file(path, name); }
 const char *fhx_player_name(void) { return g_player_name[0]; }
 int fhx_can_change_mods(void) { return !(mods_in_match() && g_link_role == 2) ? 1 : g_host_selfmods ? 2 : 0; }      /* 2 = joined, only your own (the host allows it) */
 int fhx_in_match(void) { return mods_in_match(); }
+int fhx_lan_fight(void) { return mv_lan_active() && mods_in_match(); }
 /* ---- for the in-game tool (overlay_tool.inc): this session's settings, files and lists ---- */
 static int humans_slots(void);
 int fhx_get_setting(const char *k) {
@@ -7760,6 +7867,9 @@ int fhx_get_setting(const char *k) {
     if (!strcmp(k, "humans")) return humans_slots();
     if (!strcmp(k, "startdelay")) return g_set_startdelay;
     if (!strcmp(k, "afkkick")) return g_afk_kick;
+    if (!strcmp(k, "closelobby")) return g_lobby_closed;
+    if (!strcmp(k, "allowdiffver")) return diffver_allowed();
+    if (!strcmp(k, "closelobby_host")) return g_link_role == 1 && g_lobby_host;
     if (!strcmp(k, "arcadecoop")) return g_arcade_coop;
     if (!strcmp(k, "storycoop")) return g_story_coop;
     if (!strcmp(k, "looks_host")) return looks_host_state();     /* 0 not joined, 1 the host has mixed looks off, 2 on */
@@ -8685,6 +8795,7 @@ static int gear_live_apply(const struct gear_hero *h) {
         size_t l = strlen(line);
         memcpy(out + len, line, l);
         len += l;
+        gear_note_ids(line);
     }
     /* gear_equip.json (loadouts equipping the generated pieces, from
      * --adopt) is NOT sent live: reloading the loadouts after a live change
@@ -8759,10 +8870,12 @@ static int gear_remove_live(int idx) {
     ((void (*)(void *, int))(g_game_base + 0x0070109C))(removed, 0);
     ((void (*)(void *, int))(g_game_base + 0x00A149D4))(other, 0);
     int n = 0;
-    for (int s = 0; s < 6; s++) {
+    for (int k = 0; k < 6 * 30; k++) {
         char id[48];
         uint64_t uuid[2] = { 0, 0 };
-        snprintf(id, sizeof(id), "0000b6e3-%04x-%04x-0000-000000000000", idx, s);
+        int s = k % 6, no = k / 6;
+        if (no && (idx < 0 || idx >= 64 || no >= g_gear_most[idx][s])) continue;
+        snprintf(id, sizeof(id), "0000b6e3-%04x-%04x-%04x-000000000000", idx, s, no);
         ((void *(*)(void *, const char *))(g_game_base + 0x0078868C))(uuid, id);
         if (!uuid[0] && !uuid[1]) continue;
         ((void (*)(void *, void *, uint64_t))(g_game_base + 0x005F155C))(removed, uuid, 0);
@@ -8793,7 +8906,7 @@ static void gear_print_report(void *console, const struct gear_hero *h) {
     inventory_save_path(path, sizeof(path), "..\\gear_report.txt");
     FILE *f = fopen(path, "r");
     if (!f) return;
-    int in = 0, any = 0;
+    int in = 0, any = 0, more = 0;
     while (fgets(line, sizeof(line), f)) {
         line[strcspn(line, "\r\n")] = 0;
         if (line[0] == ' ' && line[1] == ' ' && line[2] != ' ') {
@@ -8805,9 +8918,15 @@ static void gear_print_report(void *console, const struct gear_hero *h) {
             if (!h) console_print(console, line);
             continue;
         }
-        if (in) { console_print(console, line + 2); any = 1; }
+        if (in) {                                     /* helm.2 ...: only how many, there can be 180 lines */
+            char w[24] = "";
+            any = 1;
+            if (!strncmp(line, "      ", 6) && sscanf(line, "%23s", w) == 1 && strchr(w, '.')) { more++; continue; }
+            console_print(console, line + 2);
+        }
     }
     fclose(f);
+    if (more) { snprintf(line, sizeof(line), "    and %d more piece(s) to choose from (gear_report.txt has them all)", more); console_print(console, line); }
     if (h && !any) {
         char msg[160];
         snprintf(msg, sizeof(msg), "%s: fresh (no gear set). Example: fh_gear %s max", h->name[0] ? h->name : h->internal,
@@ -8883,6 +9002,8 @@ static void fh_gear(void *console, const char *args) {
         console_print(console, "fh_gear rep 0-99  |  herolevel 1-20");
         console_print(console, "fh_gear helm look 7      one piece: helm chest arms weapon1-3");
         console_print(console, "fh_gear helm perks 1,4   its 2 perks, the bigger one first");
+        console_print(console, "fh_gear pieces 4         4 of each part to choose from (1-30); one part: fh_gear helm pieces 4");
+        console_print(console, "fh_gear helm 2 look 7    the second helm (also perks, level, rarity, overcraft)");
         console_print(console, "fh_gear 0 | 1 | reset    0 = back to normal, 1 = on again (reset forgets the settings)");
         console_print(console, "fh_gear <hero> ...  |  fh_gear all ...");
         console_print(console, "Saved in save\\gear.ini");
@@ -8942,8 +9063,14 @@ static void fh_gear(void *console, const char *args) {
         return;
     }
     const char *piece = NULL;
+    char numbered[16];
     for (size_t i = 0; i < 6; i++)
         if (!_stricmp(w[k], gear_pieces[i])) { piece = gear_pieces[i]; k++; break; }
+    if (piece && k < n && w[k][0] >= '0' && w[k][0] <= '9') {      /* the second, third ... one of that part */
+        int no = atoi(w[k++]);
+        if (no < 1 || no > 30) { console_print(console, "fh_gear: pieces have the numbers 1-30"); return; }
+        if (no > 1) { snprintf(numbered, sizeof(numbered), "%s.%d", piece, no); piece = numbered; }
+    }
     if (k + 1 >= n) {
         console_print(console, "fh_gear: value missing, e.g. fh_gear perks 1,2,4");
         return;
@@ -8953,10 +9080,11 @@ static void fh_gear(void *console, const char *args) {
     else if (!_stricmp(key, "herolevel")) key = "hero_level";
     else if (!_stricmp(key, "score")) key = "gearscore";
     static const char *const keys[] = { "perks", "level", "overcraft", "rarity", "look", "reputation", "hero_level",
-                                        "gearlevel", "gearscore" };
+                                        "gearlevel", "gearscore", "pieces" };
     int ok = 0;
-    for (size_t i = 0; i < 9; i++) if (!_stricmp(key, keys[i])) { key = keys[i]; ok = 1; }
-    if (!ok || (piece && (!strcmp(key, "reputation") || !strcmp(key, "hero_level") || !strcmp(key, "gearscore")))) {
+    for (size_t i = 0; i < 10; i++) if (!_stricmp(key, keys[i])) { key = keys[i]; ok = 1; }
+    if (!ok || (piece && (!strcmp(key, "reputation") || !strcmp(key, "hero_level") || !strcmp(key, "gearscore") ||
+                           (piece == numbered && !strcmp(key, "pieces"))))) {
         console_print(console, "fh_gear: no such setting (fh_gear help)");
         return;
     }
@@ -8966,6 +9094,7 @@ static void fh_gear(void *console, const char *args) {
     gear_ini_set(target, full, val);
     snprintf(msg, sizeof(msg), "fh_gear: %s %s = %s", who, full, val);
     console_print(console, msg);
+    if (!strcmp(key, "pieces")) console_print(console, "Choose one on the gear screen. With a lower number the others go at the next start.");
     gear_apply(console, target, 0);
 }
 
@@ -8986,15 +9115,16 @@ static pfn_ModifyVisual orig_ModifyVisual;
 
 static void *hook_ModifyVisual(void *svc, uint64_t *result, void *item, uint64_t visual) {
     const char *id = ((const char *(*)(void *))(g_game_base + 0x00788E78))(item);
-    unsigned hi = 0, si = 0;
+    unsigned hi = 0, si = 0, no = 0;
     conlog("~ gear: Change Look item %s visual %llu", rd_ok(id, 8) ? id : "?", (unsigned long long)visual);
-    if (rd_ok(id, 20) && !strncmp(id, "0000b6e3-", 9) && sscanf(id + 9, "%4x-%4x", &hi, &si) == 2 && si < 6) {
+    if (rd_ok(id, 36) && gear_id(id, &hi, &si, &no)) {
         if (!g_gear_nheroes) gear_load_heroes();
         struct gear_hero *h = NULL;
         for (int i = 0; i < g_gear_nheroes; i++) if ((unsigned)g_gear_heroes[i].idx == hi) h = &g_gear_heroes[i];
         if (h) {
             char key[32], val[32];
-            snprintf(key, sizeof(key), "%s.look", gear_pieces[si]);
+            if (no) snprintf(key, sizeof(key), "%s.%u.look", gear_pieces[si], no + 1);
+            else snprintf(key, sizeof(key), "%s.look", gear_pieces[si]);
             snprintf(val, sizeof(val), "%llu", (unsigned long long)visual);
             gear_ini_set(h, key, val);
             g_gear_notify_hero = h->idx + 1;   /* rebuilt + applied in gear_notify_tick */
@@ -9427,6 +9557,10 @@ static void fh_command(void *console, const char *line) {
         else if (v == -3) g_set_voices = -1;
         else if (v >= 0) g_set_voices = v;
         if (v != -2) fh_show_maxvoices(console, msg, sizeof(msg));
+    } else if ((a = fh_word(line, "fh_closelobby"))) {
+        closelobby_command(console, a);
+    } else if ((a = fh_word(line, "fh_allowdiffver"))) {
+        diffver_command(console, a);
     } else if ((a = fh_word(line, "fh_startdelay"))) {
         if (!_strnicmp(a, "auto", 4) && (!a[4] || a[4] == ' ')) {
             v = 0;   /* old setting: bots are now waited for on their own */
@@ -9442,9 +9576,11 @@ static void fh_command(void *console, const char *line) {
         if (v != -2) fh_show_arcadecoop(console, msg, sizeof(msg));
     } else if ((a = fh_word(line, "fh_storycoop"))) {
         v = !_stricmp(a, "on") ? 1 : !_stricmp(a, "off") ? 0 : fh_int_arg(a, 0, 2);
-        if (v == -2) console_print(console, "Usage: fh_storycoop <1 | 0>  (2 = test mode)");
+        if (!_stricmp(a, "start")) { sw_start(); v = -1; }
+        if (v == -2) console_print(console, "Usage: fh_storycoop <1 | 0>, fh_storycoop start (the mission, when everybody is in)");
         else if (v >= 0) g_story_coop = v;
         if (v != -2) fh_show_storycoop(console, msg, sizeof(msg));
+        if (v != -2 && sw_says(msg, sizeof(msg))) console_print(console, msg);
     } else if ((a = fh_word(line, "fh_console"))) {
         v = fh_bool_arg(a);
         if (v == -2) console_print(console, "Usage: fh_console 1 | 0  (0 = can't be opened any more)");
@@ -9851,6 +9987,12 @@ static void fh_command(void *console, const char *line) {
         looks_command(console, a);
     } else if ((a = fh_word(line, "fh_oldmoves"))) {
         oldmoves_command(console, a);
+    } else if ((a = fh_word(line, "fh_ornament"))) {
+        ornament_command(console, a);
+    } else if ((a = fh_word(line, "fh_storyunlock"))) {
+        storyunlock_command(console, a);
+    } else if ((a = fh_word(line, "fh_storyhero"))) {
+        storyhero_command(console, a);
     } else if ((a = fh_word(line, "fh_apollyon"))) {
         apollyon_command(console, a);
     } else if ((a = fh_word(line, "fh_npcmoves"))) {
@@ -9971,12 +10113,14 @@ static const struct fh_arg fh_arg_menu = { 0, "singleplayer|multiplayer" };
 static const struct fh_arg fh_arg_mods[] = { { 0, "add|remove|clear|on|list" }, { 0, "name" }, { 0, "1-3" }, { 0, "who" } };
 static const struct fh_arg fh_arg_conkey = { 0, "key|default" };
 static const struct fh_arg fh_arg_onoff = { 0, "1|0" };
+static const struct fh_arg fh_arg_hero = { 0, "hero|0" };
 static const struct fh_arg fh_arg_apo = { 0, "1|0|sword beta|sword story" };
 static const struct fh_arg fh_arg_gear[] = { { 0, "hero" }, { 0, "setting" }, { 0, "value" } };
 static const struct fh_arg fh_arg_gamemode = { 0, "name|0" };
 static const struct fh_arg fh_arg_hold = { 0, "1|2|0" };
 static const struct fh_arg fh_arg_count = { 0, "count|0" };
 static const struct fh_arg fh_arg_soundid = { 0, "sound id" };
+static const struct fh_arg fh_arg_orn = { 0, "hero 0-4 setting value" };
 static const struct fh_arg fh_arg_move = { 0, "reload|list|set|anim|link" };
 /* the console shows " <name>" for each that isn't typed yet (FUN_1406d3360) */
 static const struct fh_arg fh_arg_bots[] = { { 0, "add|remove|change|kinds" }, { 0, "team" }, { 0, "how many|character" } };
@@ -9989,10 +10133,13 @@ static struct fh_cmd fh_cmds[] = {
     { fh_vtable, { 0, 0 }, "fh_teamsize", "Players in one team: <team> <size>, size 0 = as fh_maxplayers; 0 alone = all teams", fh_arg_teamsize, 2 },
     { fh_vtable, { 0, 0 }, "fh_humans", "Player slots, bots get the rest of 64 (normal 16; 1 = 32v32 with bots). In the menu", &fh_arg_humans },
     { fh_vtable, { 0, 0 }, "fh_looks", "Mixed looks: any hero's armor, weapon and skin on any hero (choose in fh_overlay looks; saved)", &fh_arg_onoff },
-    { fh_vtable, { 0, 0 }, "fh_oldmoves", "Your hero's moves from the game's launch (the 12 launch heroes, not on LAN)", &fh_arg_onoff },
+    { fh_vtable, { 0, 0 }, "fh_oldmoves", "Your hero's moves from the game's launch (the 12 launch heroes)", &fh_arg_onoff },
     { fh_vtable, { 0, 0 }, "fh_spectate", "After your fall you can watch everybody, also enemies", &fh_arg_onoff },
+    { fh_vtable, { 0, 0 }, "fh_ornament", "Mixed looks: move, turn and resize a hero's ornament, and wear up to four more (also other heroes')", &fh_arg_orn },
+    { fh_vtable, { 0, 0 }, "fh_storyunlock", "Every mission of the story is open (saved); 0 = as you finish them, from the next start", &fh_arg_onoff },
+    { fh_vtable, { 0, 0 }, "fh_storyhero", "Play the story with another hero, with your own gear (until you close the game)", &fh_arg_hero },
     { fh_vtable, { 0, 0 }, "fh_apollyon", "Your Warden is Apollyon, the boss of the story; sword beta (normal) or sword story: which of her two swords", &fh_arg_apo },
-    { fh_vtable, { 0, 0 }, "fh_npcmoves", "Your hero fights like the Breach guardian, a captain or the commander (not on LAN)", &fh_arg_npcmoves },
+    { fh_vtable, { 0, 0 }, "fh_npcmoves", "Your hero fights like the Breach guardian, a captain or the commander", &fh_arg_npcmoves },
     { fh_vtable, { 0, 0 }, "fh_menuscene", "The menu map's decorations and music of a live event, from the next start (list = all)", &fh_arg_menuscene },
     { fh_vtable, { 0, 0 }, "fh_movelog", "Move names on screen: 1 = yours, all = everyone's, 0 = off (saved)", &fh_arg_movelog },
     { fh_vtable, { 0, 0 }, "fh_emote", "Any emote of your hero: a name or part of it, 1-4 = the equipped ones, list", &fh_arg_emote },
@@ -10012,6 +10159,8 @@ static struct fh_cmd fh_cmds[] = {
     { fh_vtable, { 0, 0 }, "fh_devnames", "Readable World Locations in the dev Create Match menu", &fh_arg_onoff },
     { fh_vtable, { 0, 0 }, "fh_location", "Lists the World Locations of the dev Create Match menu", NULL },
     { fh_vtable, { 0, 0 }, "fh_menu","Reopen the singleplayer (default) or multiplayer menu when the map shows no buttons", &fh_arg_menu },
+    { fh_vtable, { 0, 0 }, "fh_allowdiffver", "Host: 0 = only players with the same version of FHUnchained can join (default), 1 = everybody (saved)", &fh_arg_onoff },
+    { fh_vtable, { 0, 0 }, "fh_closelobby", "Close your lobby (host): nobody else can join, whoever is in stays. 1 = closed, 0 = open", &fh_arg_onoff },
     { fh_vtable, { 0, 0 }, "fh_afkkick", "Kick players for inactivity (1 = on, 0 = off, default 0)", &fh_arg_onoff },
     { fh_vtable, { 0, 0 }, "fh_arcadecoop", "Host arcade quests as LAN-joinable co-op (1 = on, 0 = off)", &fh_arg_coop },
     { fh_vtable, { 0, 0 }, "fh_storycoop", "Host story missions as LAN-joinable co-op (1 = on, 0 = off)", &fh_arg_coop },
@@ -10087,8 +10236,12 @@ static int install_control_channel(uint8_t *base) {
     snprintf(g_cmd_path, MAX_PATH, "%sfh_cmd.txt", dir);
     snprintf(g_cmd_taken, MAX_PATH, "%sfh_cmd.taken", dir);
     char conpath[MAX_PATH];
-    snprintf(conpath, MAX_PATH, "%s%s", dir, strstr(GetCommandLineA(), "/showerror:") ? "fh_console_error.log" : "fh_console.log");      /* (the game starts itself again only to say that it crashed: the log that says why has to stay) */
+    snprintf(conpath, MAX_PATH, "%s%s", dir, log_error_window() ? "fh_console_error.log" : "fh_console.log");      /* (the game starts itself again only to say that it crashed: the log that says why has to stay) */
+    if (!log_error_window()) log_keep(conpath);      /* the one of the last start goes to FHUnchained\\logs */
     g_conlog = fopen(conpath, "w");
+    char own[MAX_PATH];
+    game_dir_file(own, "version.dll");
+    if (g_conlog) log_first_lines(g_conlog, lc_file(own));
     DeleteFileA(g_cmd_path);
 
     g_ConsoleExec = (pfn_ConsoleExec)(base + 0x006D3664);
@@ -10115,6 +10268,11 @@ static int install_control_channel(uint8_t *base) {
     static const uint8_t addteam_expect[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10 };
     orig_AddTeam = (pfn_AddTeam)install_detour_to((void **)&orig_AddTeam,
         base + 0x00B68C94, addteam_expect, sizeof(addteam_expect), (void *)hook_AddTeam, "AddTeam");
+    teamsel_install(base);
+    storywait_install(base);
+    storyunlock_install(base);
+    closelobby_install(base);
+    diffver_install(base);
     /* cmp dword [rcx+0x508],-1 / mov r8d,edx (no relative operands) */
     static const uint8_t start_expect[] = { 0x83, 0xB9, 0x08, 0x05, 0x00, 0x00, 0xFF, 0x44, 0x8B, 0xC2 };
     orig_StartTime = (pfn_StartTime)install_detour_to((void **)&orig_StartTime,
@@ -10278,12 +10436,10 @@ static void hook_engine_log(void *lock, int level, const char **category,
     }
     if (!g_gamelog || g_gamelog_bytes > GAMELOG_MAX_BYTES) return;
     const char *cat = (plausible_ptr(category) && plausible_ptr(*category)) ? *category : "?";
-    SYSTEMTIME st;
-    GetLocalTime(&st);
+    char st[40];
+    log_stamp(st, sizeof(st));
     EnterCriticalSection(&g_gamelog_lock);
-    int n = fprintf(g_gamelog, "[%02d:%02d:%02d.%03d][T%05lu][L%d][%.40s] %.1000s\n",
-                    st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
-                    GetCurrentThreadId(), level, cat, msg);
+    int n = fprintf(g_gamelog, "%s[T%05lu][L%d][%.40s] %.1000s\n", st, GetCurrentThreadId(), level, cat, msg);
     if (n > 0) g_gamelog_bytes += n;
     DWORD now = GetTickCount();
     if (now - g_gamelog_last_flush > 250) { fflush(g_gamelog); g_gamelog_last_flush = now; }
@@ -10308,7 +10464,10 @@ static int install_engine_log_capture(uint8_t *base) {
     strcat(path, "game_internal.log");
     /* game_log = 0: the hook stays (profile save, character select), only the
      * file isn't written. */
-    if (g_set_gamelog) {
+    if (log_error_window()) {
+        /* (the crashed game's log stays) */
+    } else if (g_set_gamelog) {
+        log_keep(path);
         g_gamelog = fopen(path, "w");
         if (g_gamelog) setvbuf(g_gamelog, NULL, _IOFBF, 1 << 16);
         else patch_log("LOGCAPTURE: can't open %s (log file off)\n", path);
@@ -10988,3 +11147,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
 #include "fhu_core.inc.c"
 #include "mixlooks.c"                        /* mixed looks (fh_looks) */
 #include "apollyon.c"                        /* fh_apollyon: the Warden is the story's boss */
+#include "ornaments.c"                       /* fh_ornament: ornaments moved, resized, more of them (Mixed looks) */
+#include "storyhero.c"                       /* fh_storyhero: another hero in the story */
+#include "storyunlock.c"                     /* fh_storyunlock: every mission open */
+#include "storywait.c"                       /* fh_storycoop: the host waits for the others before a mission */

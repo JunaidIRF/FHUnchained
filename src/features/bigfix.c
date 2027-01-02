@@ -169,7 +169,26 @@ static int hook_EventPost(uint8_t *self, void *target, uint32_t type, void *data
     return orig_EventPost(self, target, type, data);
 }
 
+/* TWO AMD GRAPHICS CHIPS (2026-12-31, a player's log: c0000005 at a8b0a0, two seconds after the start): the game's SystemDetector goes through the graphics cards (FUN_140e01358). For each
+ * one of AMD it takes AMD's library down (FUN_140a8b080) and up again (FUN_140a8af60), so for the second one, e.g. the chip in the processor beside a Radeon card, it is taken down for the first
+ * time: the interface at +0x78 was never set, and the game calls through it without a look. The same function, which only gives back what is there. */
+static void *orig_AmdDown;
+static void hook_AmdDown(uint8_t *c) {
+    if (!c) return;
+    int none = 0;
+    for (int at = 0x70; at <= 0x78; at += 8) {
+        void ***o = *(void ****)(c + at);
+        if (o) ((void (*)(void *))(*o)[1])(o); else none++;      /* Release */
+        *(void **)(c + at) = NULL;
+    }
+    if (none) conlog("guard: a second AMD graphics chip: the game would have crashed here");
+    ((uint32_t (*)(uint8_t *))(g_game_base + 0x00A8ACD0))(c);
+}
+
 static void bigfix_install(uint8_t *base) {
+    /* test rcx,rcx / je +0x33 (the way to the original is never used: the je would go wrong there) */
+    static const uint8_t am_x[] = { 0x48, 0x85, 0xC9, 0x74, 0x33 };
+    orig_AmdDown = install_detour_to(&orig_AmdDown, base + 0x00A8B080, am_x, sizeof(am_x), (void *)hook_AmdDown, "AmdDown");
     AddVectoredExceptionHandler(0, crash_veh);     /* last: our own handlers (debug commands) come first */
     /* mov rax,rsp / mov [rax+8],rbx / mov [rax+0x10],rbp */
     static const uint8_t rv_x[] = { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x48, 0x89, 0x68, 0x10 };

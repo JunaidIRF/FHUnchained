@@ -50,3 +50,16 @@ A LAN match with one PC: `tests/live/fhtwo.py` starts a second game from a secon
 name in its `offline.ini`. 16 GB of memory are enough for two matches in a row, then start both anew. `fhtwo_props.py` (placed objects), `fhtwo_modes.py` (the example modes, settings, the map editor) and
 `fhtwo_arcade.py` (a quest for two) say what differed, if something did. Set `FHTWO_LAG=70 40` for these: messages then come late, as over a slow Wi-Fi (`fh_lan lag`),
 and many faults only show that way. More in `research/findings/props.md`.
+
+Every push and pull request is built on GitHub too (`.github/workflows/build.yml`), with the tests that need no game (`FHU_NO_GAME=1`). What was built can be downloaded from the run.
+
+## Releases
+The version is in `src/fhu_version.h`; the downloader's `.csproj` has the same. A release is in the [downloader's repo](https://github.com/JunaidIRF/FHUCDownloader/releases) and has:
+
+| File | What |
+|---|---|
+| `FHUCDownloader_standalone.zip`, `FHUCDownloader_small.zip` | the full package: downloader and `FHUnchained_Steam70737.7z`, with the files of the game that Steam doesn't have |
+| `FHUnchained_update.zip` | only Unchained's own files, for "Version x is available" in the downloader |
+| `FHUCDownloader_app_standalone.zip`, `FHUCDownloader_app_small.zip` | only the downloader's exe, for the same |
+
+All of them come from one build, the one that was tried in the game: on a LAN only the very same `version.dll` may join, so an update that was built anew would keep players apart.

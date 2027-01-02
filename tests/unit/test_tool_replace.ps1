@@ -31,7 +31,7 @@ $a = New-Object object[] 4; $a[0] = $moves['2b6df5fdf'].psobject.BaseObject; $a[
 foreach ($x in (M 'PlanReplace').Invoke($mp, $a)) { $x.Apply.Invoke() }
 (M 'Save').Invoke($mp, @())
 $t = Body (Join-Path $root 'movesets\Highlander.txt')
-Check ($t.Count -eq 4 -and @($t | Where-Object { $_ -match '^ability 2c7e156ed ' }).Count -eq 3 -and $t[3] -eq 'replace 2b6df5fdf 6098f64f ; Highlander: Attack_RH_Strike is the whole move Lawbringer Attack_Sprint_Strike_Close') "OfflineTool: the move's old lines go, its ability (other moves use it too) stays, one replace line ($($t -join ' / '))"
+Check ($t.Count -eq 5 -and @($t | Where-Object { $_ -match '^ability 2c7e156ed ' }).Count -eq 3 -and $t[3] -eq 'copy c0000002b6df5fdf 6098f64f ; Highlander: a private copy of Lawbringer Attack_Sprint_Strike_Close' -and $t[4] -eq 'replace 2b6df5fdf c0000002b6df5fdf ; Highlander: Attack_RH_Strike is the whole move Lawbringer Attack_Sprint_Strike_Close, a private copy') "OfflineTool: the move's old lines go, its ability (other moves use it too) stays, a private copy and the replace line ($($t -join ' / '))"
 
 $env:OV_MOVESETS = Join-Path $root 'ingame'
 $bmp = Join-Path $root 'x.bmp'

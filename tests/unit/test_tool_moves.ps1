@@ -99,6 +99,7 @@ Check ($an -eq 5 -and ($before -join '|') -eq ($after -join '|')) "animation onl
 function PlanR($d, $s, $h) {
     $notes = New-Object 'System.Collections.Generic.List[string]'
     $a = New-Object object[] 4; $a[0] = $d.psobject.BaseObject; $a[1] = $s.psobject.BaseObject; $a[2] = $h.psobject.BaseObject; $a[3] = $notes.psobject.BaseObject
+    (F 'whole').Own = $false                     # the other hero's move itself, without values of its own
     $p = (M 'PlanReplace').Invoke($mp, $a)
     foreach ($x in $p) { $x.Apply.Invoke() }
     return $p

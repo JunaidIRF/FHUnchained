@@ -96,7 +96,7 @@ static int group_of(const char *n) {
 static const char *g_kinds[] = { "As it should", "Only seen", "Solid", "Spikes: deadly to be thrown into", "Fire: burns who stands in it", "Wall: stuns who is thrown at it", "Breaks under who stands on it", "Can be used, as on the maps" };
 static int kind_auto(const char *n) {
     if (has(n, "GP_INT_") && has(n, "Spike")) return FHU_PROP_SPIKES;        /* the game's own spike traps; all others with "Spike" in their name only look like it (or are stands, stakes, rocks) */
-    if (has(n, "GP_INT_FireDamageVolume")) return FHU_PROP_FIRE;            /* and its fires */
+    if (has(n, "GP_INT_") && (has(n, "FireDamageVolume") || (has(n, "FirePropagation") && !has(n, "_Oil")))) return FHU_PROP_FIRE;      /* and its fires */
     static const char *const use[] = { "Ballista", "Lever", "PitCover" };
     if (has(n, "GP_INT_") && !has(n, "_Spear") && !has(n, "Broken") && !has(n, "Contents") && !has(n, "Cauldron")) for (size_t i = 0; i < sizeof(use) / sizeof(use[0]); i++) if (has(n, use[i])) return FHU_PROP_USE;      /* the game's own things to use */
     if (has(n, "BreakableIce")) return FHU_PROP_BREAKS;                     /* the ice of Ice Brawlers */

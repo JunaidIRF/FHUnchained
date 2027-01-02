@@ -1,6 +1,7 @@
 // The Mixed looks page (included by overlay_tool.inc): any hero's armour, weapon and hero skin on any hero.
 // hero -> piece -> whose looks -> a grid of their pictures. The looks come from looks_list.txt (mixlooks.c reads them from
 // the game once), the pictures from the game's archives (ga_look). Choices: save\mixed_looks.ini through fh_looks.
+#include "../features/looks_list.h"
 struct LLook { uint64_t id, pic, whole, id2 = 0, id3 = 0; std::string name; };     // whole = the hero skin's picture of the whole figure
 // pieces: 0-2 armour, 3 a whole weapon (its three parts at once: id, id2, id3), 4-6 the single weapon parts
 static const int LP = 7;
@@ -13,7 +14,7 @@ static const char *const k_lnames[LP] = { "Helmet", "Chest", "Arms", "Weapon", "
 // "Weapon: Blade", with the game's own name of that part for this hero
 static std::string look_piece_name(const LHero &h, int p) { return p < 4 || h.slot[p - 4].empty() ? std::string(k_lnames[p]) : "Weapon: " + h.slot[p - 4]; }
 static int g_lk_level, g_lk_hero, g_lk_piece, g_lk_src;      // levels: 0 heroes, 1 a hero's pieces, 2 whose looks, 3 the looks
-static Focus g_lk_focus[4];
+static Focus g_lk_focus[7];                      // 4-6: overlay_ornaments.inc
 static Scroll g_lk_scroll[4];
 
 static bool looks_load(void) {                   // true = the list is there
@@ -23,7 +24,7 @@ static bool looks_load(void) {                   // true = the list is there
     char p[MAX_PATH];
     fhx_mod_file(p, "looks_list.txt");
     auto lines = tool_read_lines(p);
-    if (lines.empty() || lines[0].compare(0, 4, "#11 ")) {          // none yet, or from an older version
+    if (lines.empty() || lines[0].compare(0, 4, LOOKS_LIST_VERSION)) {          // none yet, or from an older version
         if (!g_lh_asked) { g_lh_asked = true; fhx_cmd("fh_looks list"); }
         return false;
     }
@@ -140,7 +141,10 @@ static bool look_image(ImDrawList *dl, const LLook &l, int piece, ImVec2 a, ImVe
     return look_figure(dl, s, w, h, piece, a, b);
 }
 
+#include "overlay_ornaments.inc"
+
 static void draw_tool_looks(void) {
+    if (g_lk_level > 3) { if (looks_load() && g_lk_hero < (int)g_lh.size()) { draw_tool_ornaments(g_lh[g_lk_hero]); return; } g_lk_level = 0; }
     begin_screen("##fhu_tool", 0.78f);
     ImDrawList *dl = ImGui::GetWindowDrawList();
     bool ready = looks_load();
@@ -213,6 +217,8 @@ static void draw_tool_looks(void) {
         }
         if (w_list_item(dl, OX, OY - 45 + ORH * LP + 8, 480, "Everything normal") && any) fhx_cmd(("fh_looks " + h.internal + " off").c_str());
         if (g_f->cur == g_f->n - 1) desc = "This hero's own armor and weapon for every piece.";
+        if (w_list_item(dl, OX + 500, OY - 45 + ORH * LP + 8, 480, "Ornaments")) { g_lk_level = 4; g_lk_focus[4].cur = 0; }
+        if (g_f->cur == g_f->n - 1) desc = "Move, turn and resize the hero's ornament, and wear up to four more at the same time, also those of other heroes.";
         focus_end();
         if (tool_footer(dl, desc, true)) g_lk_level = 0;
         ImGui::End();

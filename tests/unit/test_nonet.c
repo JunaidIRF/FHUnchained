@@ -45,7 +45,7 @@ static ULONG WINAPI fake_info(PIP_ADAPTER_INFO i, PULONG len) {
     if (*len < need) { *len = need; return ERROR_BUFFER_OVERFLOW; }
     memset(i, 0, need);
     strcpy(i[0].IpAddressList.IpAddress.String, "0.0.0.0");
-    if (fake_kind == 2) { i[0].Next = &i[1]; strcpy(i[1].IpAddressList.IpAddress.String, "192.168.1.3"); }
+    if (fake_kind == 2) { i[0].Next = &i[1]; strcpy(i[1].IpAddressList.IpAddress.String, "192.168.1.50"); }
     return 0;
 }
 static struct hostent *WSAAPI no_host(const char *n) { return strcmp(n, "127.0.0.1") ? NULL : gethostbyname(n); }

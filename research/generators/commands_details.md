@@ -86,7 +86,7 @@ The group Traps has the game's own spike traps and fires, the group Ladders has 
 
 ### Other movesets
 
-Experiments, not on a LAN, off again when the game closes.
+Off again when the game closes. On a LAN each player chooses for their own hero, from the next match on.
 
 - `fh_oldmoves 1`: your hero's moves from the game's launch. Only Warden, Peacekeeper, Lawbringer, Conqueror, Orochi, Kensei, Nobushi, Shugoki, Berserker, Raider, Valkyrie and Warlord have them.
 - `fh_npcmoves guardian`, `captain` or `king`: any hero fights like the Breach guardian, a captain or the Breach commander.
@@ -96,9 +96,13 @@ Experiments, not on a LAN, off again when the game closes.
 Easiest in OfflineTool's Moves tab. It writes the files in `FHUnchained\movesets`; `fh_move reload` reads them again. The commands do the same until the game closes, and the files use the same words (`replace <move id> <other move id>` and so on).
 
 - `set`: one value. Fields: `fh_move fields`. Also `speed` (%, 100 = normal), `length` (frames, 30 per second) and `link<N>_start`, `link<N>_end` (when link N opens and closes, frames).
-- `replace`: the whole other move, with its movement, hit and follow-ups. Up to 48.
+- `replace`: the whole other move, with its movement, hit and follow-ups. Up to 128. It is the same move: a value you change counts for the hero it belongs to, too.
+- `copy`: a private copy of a move, with values of its own. Then `replace <move id> <copy id>` plays it. `chain <move id>` = it goes on with that move's follow-ups; `react` = also what only the other hero does when hit in it. The tools make the id: `c` and the move's id, filled up with zeros to 16 digits. Its damage and so on: `ability` with an `a` instead of the `c`.
+- `add`: a button in a move starts another one. The files take `add <in move> <move to start> <button> [start end]` too.
+- `moveset`: one hero's root set instead of another's, for everybody who plays that hero. `replace <move id> <other move id> for <root set>` changes one move of it only for that hero.
+- `voice`: `other` (a shout of the hero the move comes from), `shout` (your hero's) or `off`.
 - `anim`: only the other move's animation. The other hero's moves are loaded when that hero isn't in the match, up to 6 heroes.
-- `link`: a copy of the other move's link N (where it goes and its button: a feint, a chain), if you like only open from frame `start` to `end`. Up to 8 per move, 256 in all.
+- `link`: a copy of the other move's link N (where it goes and its button: a feint, a chain), if you like only open from frame `start` to `end`. Up to 12 per move, 256 in all.
 - On a LAN everyone fights with the host's moves. Changes made during the match wait until it ends.
 
 In the Moves tab you can also:
@@ -106,5 +110,10 @@ In the Moves tab you can also:
 - change damage, stamina, bleed, unblockable, undodgeable (with the blue glow), range, hyper armor and knockback
 - change speed and recoveries, switch feints on and off
 - open **Timings**: every move's length and links, with when they open and close
-- use **Copy from another hero**: another hero's move, with or without its animation; **Animation only** keeps the values
+- use **Copy from another hero**: another hero's move with values of its own. Choose whose follow-ups come after it, what happens when you are hit in it, and the voice
+- use **A move on a button**: any move of any hero, in a dodge, standing or after a move. **What follows** shows every follow-up with its button
+- use **Whole moveset**: fight with every move of another hero
+- **Undo** and **Redo**, also after saving; **Profiles** to switch between sets of changes, or save one as a file for a friend
+
+The **Move changes** tab lists everything you changed, with the game's value.
 

@@ -19,7 +19,8 @@
  *   - if you die, the run is over.
  *   - how far the nearest of the last three enemies is, when none is close; with fh_survival marker 1 they are marked too: marker. The best wave is kept (save_set).
  * With friends (LAN, all in the host's team): the points are the team's, whatever one buys with them is his alone. Everyone has his own challenges, shop and feats. There are more enemies from
- * the first wave on (2 for one player, 3 for two, 4 for three, 5 for four) and more points, but a little less for each. Who falls is out until the wave is
+ * the first wave on (2 for one player, 3 for two, 4 for three, 5 for four, half a one more for each after that) and more points, but a little less for each. Up to 16 players:
+ * fh_survival players <n> makes the room for them in team 1. Who falls is out until the wave is
  * cleared (or a friend revives him), the run is over when all are down. The next wave comes when everyone has pressed Next wave, or 30 s after the first one did; it is counted down from 3.
  * The host's game runs all of it and sends every PC what it has to show ("survival" messages, struct view); a joined PC sends back what its player chose ("survival_ask").
  * The host runs it (fh_gamemode survival, then a match). fh_survival start | stop | next | status: start it in a running match, the next wave from the console. */
@@ -36,7 +37,7 @@ enum { CH_NO_DAMAGE, CH_EXECUTIONS, CH_TIME, CH_STREAK, CH_PARRIES, CH_COUNT };
 struct challenge { int kind, goal, value, state, points; };   /* state 0 open, 1 done, 2 failed; CH_TIME: value = seconds left */
 struct card { int feat, base, level; uint64_t id; int cost, bought; char title[64]; };       /* feat = the feat's own slot 1-4, 0 = a modifier */
 #define CARDS 6
-#define SEATS 4
+#define SEATS 16
 /* a player of the team (host). The first one is the host himself */
 struct seat {
     char name[48];
@@ -92,7 +93,7 @@ static void note(const char *t) { for (int i = 0; i < g_nseat; i++) seat_note(&g
 static struct seat *seat_of(const char *name) { for (int i = 0; i < g_nseat; i++) if (!strcmp(g_seat[i].name, name)) return &g_seat[i]; return NULL; }
 static int seats_in(void) { int n = 0; for (int i = 0; i < g_nseat; i++) n += !g_seat[i].gone; return n > 0 ? n : 1; }
 /* what one player's work is worth, by the size of the team: more points in all, a little less for each */
-static int worth(int points) { static const int percent[SEATS] = { 100, 92, 86, 80 }; int n = seats_in(); return points * percent[n > SEATS ? SEATS - 1 : n - 1] / 100; }
+static int worth(int points) { static const int percent[4] = { 100, 92, 86, 80 }; int n = seats_in(); return points * (n <= 4 ? percent[n - 1] : 80 - 2 * (n - 4)) / 100; }
 #define PAY_ENEMY 5                           /* for each enemy, and as much again for an execution */
 /* a player who is up: the enemies and boosts come near him */
 static int somebody(fhu_player_info *o) {
@@ -265,7 +266,9 @@ static void boosts_near(void) {
 static int wave_size(int w) {
     int n = w < 4 ? w + 1 : 4 + (w - 3) / 2;
     n += ((seats_in() - 1) * n + 1) / 2;      /* half as many again for each friend */
-    return n > 24 ? 24 : n;
+    int most = 24 + (seats_in() > 4 ? seats_in() - 4 : 0);        /* at most 24, a few more for a big team; the game has room for 48 fighters with the players */
+    if (most > 32) most = 32;
+    return n > most ? most : n;
 }
 static int wave_specials(int w) { return w % 15 == 0 ? 2 : w % 5 == 0 || w % 4 == 0; }      /* bosses, a guardian */
 static void wave_start(void) {
@@ -596,7 +599,7 @@ static void on_frame(const fhu_event *e, void *u) {
     }
     if (now > safe_t) safe_t = now + 100;
     if (st == ST_SHOP && now > clear_t) {                      /* who comes in before the wave starts waits for it like the others: fallen */
-        clear_t = now + 300;
+        clear_t = now + 1000;
         fhu_player pl[64];
         fhu_player_info o = { sizeof(o) };
         int n = A->players(pl, 64);
@@ -629,13 +632,19 @@ static void on_frame(const fhu_event *e, void *u) {
         if (g_nseat && ready && (!g_go_at || g_go_at > now + 3000)) g_go_at = now + 3000;      /* everybody is ready: 3, 2, 1 */
         if (g_go_at && now >= g_go_at) wave_start();
     }
-    static struct view v;
+    static struct view v, sent[SEATS];                         /* to the others when something is new for them (three times, one can get lost), else once a second (every PC gets all of them: with 16 players that adds up) */
+    static ULONGLONG sent_at[SEATS]; static uint8_t again[SEATS];
     int send = now > view_t;
     if (send) view_t = now + 200;
     for (int k = 0; k < g_nseat; k++) {
         if (k && !send) break;
         view_make(&g_seat[k], &v);
-        if (!strcmp(v.name, A->local_name())) view_show(&v); else A->lan_send("survival", &v, sizeof(v));
+        if (!strcmp(v.name, A->local_name())) { view_show(&v); continue; }
+        if (memcmp(&v, &sent[k], sizeof(v))) again[k] = 3;
+        if (g_seat[k].gone || (!again[k] && now - sent_at[k] < 1000)) continue;
+        if (again[k]) again[k]--;
+        sent[k] = v; sent_at[k] = now;
+        A->lan_send("survival", &v, sizeof(v));
     }
     ui_follow();
 }
@@ -887,6 +896,14 @@ static void cmd(const char *a, void *u) {
     if (!_stricmp(w, "ready") && n1 >= 1 && n1 <= g_nseat) { ask(&g_seat[n1 - 1], 'n', 0); A->print("Survival: ready"); return; }
     if (!_stricmp(w, "fall") && n1 >= 1 && n1 <= g_nseat) { g_seat[n1 - 1].down = GetTickCount64(); g_seat[n1 - 1].fall_at = GetTickCount64() + 700; A->print("Survival: falls"); return; }      /* after the last heal of "safe" */
     if (!_stricmp(w, "points")) { g_pool += n1; A->print("Survival: points added"); return; }
+    if (!_stricmp(w, "players") && n1 > 0) {                /* before the match: room for so many in team 1 */
+        int most = n1 > SEATS ? SEATS : n1;
+        snprintf(m, sizeof(m), "fh_teamsize 1 %d", most < 4 ? 4 : most);
+        A->command(m);
+        snprintf(m, sizeof(m), "Survival: room for %d players in team 1 from the next match on. Everybody chooses team 1.", most < 4 ? 4 : most);
+        A->print(m);
+        return;
+    }
     if (!_stricmp(w, "players")) {
         for (int i = 0; i < g_nseat; i++) { struct seat *p = &g_seat[i]; snprintf(m, sizeof(m), "%d %.47s: %d points%s%s%s", i + 1, p->name, g_pool, p->down ? ", down" : "", p->gone ? ", left" : "", p->ready ? ", ready" : ""); A->print(m); }
         return;
@@ -906,7 +923,7 @@ __declspec(dllexport) int fhu_mod_init(const fhu_api *api) {
     if (api->save_get("survival", "best_wave", best, sizeof(best))) g_best_wave = atoi(best);
     if (api->save_get("survival", "marker", best, sizeof(best))) g_marker = atoi(best);
     api->add_gamemode("survival", "Waves of enemies, challenges for points, a shop between waves");
-    api->add_command("fh_survival", "Survival game mode: start | stop | next (wave) | marker 1 (mark far enemies) | status", "start|stop|next|marker 1", cmd, NULL);
+    api->add_command("fh_survival", "Survival game mode: players 8 (room for 8 in team 1) | start | stop | next (wave) | marker 1 (mark far enemies) | status", "players 8|start|stop|next|marker 1", cmd, NULL);
     api->add_hud("survival", hud, NULL);
     api->add_screen("survival", shop, NULL);
     api->on(FHU_EV_FRAME, on_frame, NULL);
